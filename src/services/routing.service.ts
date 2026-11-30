@@ -30,8 +30,17 @@ export interface StructuredAddressQuery {
 	state?: string | null;
 }
 
-const DEFAULT_BASE_URL = "https://api.openrouteservice.org";
+// O HeiGIT desligou o api.openrouteservice.org: rota e geocodificação passaram a ter
+// caminhos próprios em api.heigit.org. ORS_BASE_URL substitui só o domínio.
+const DEFAULT_BASE_URL = "https://api.heigit.org";
+const DIRECTIONS_PATH = "/openrouteservice/v2/directions/driving-car/geojson";
+const GEOCODE_STRUCTURED_PATH = "/pelias/v1/search/structured";
+const GEOCODE_SEARCH_PATH = "/pelias/v1/search";
+const VIACEP_BASE_URL = "https://viacep.com.br/ws";
 const DEFAULT_TIMEOUT_MS = 8_000;
+// Distância máxima entre o ponto e a estrada mais próxima. O padrão do ORS (350 m) barra
+// propriedades rurais afastadas.
+const MAX_SNAP_METERS = 5_000;
 const ROUTE_CACHE_TTL_MS = 15 * 60 * 1000;
 const GEOCODE_CACHE_TTL_MS = 60 * 60 * 1000;
 const CACHE_MAX_ENTRIES = 1_000;
@@ -121,6 +130,13 @@ function logOrsFailure(operation: string, detail: string): void {
 	console.error(`[OpenRouteService] Falha em ${operation}: ${detail}`);
 }
 
+interface ViaCepAddress {
+	erro?: boolean | string;
+	logradouro?: string;
+	localidade?: string;
+	uf?: string;
+}
+
 interface OrsErrorBody {
 	error?: { code?: number; message?: string } | string;
 }
@@ -157,19 +173,16 @@ export class RoutingService {
 		const cached = this.routeCache.get(cacheKey);
 		if (cached) return cached;
 
-		const body = await this.request(
-			"rota",
-			"/v2/directions/driving-car/geojson",
-			{
-				method: "POST",
-				body: JSON.stringify({
-					coordinates: [
-						[origin.longitude, origin.latitude],
-						[destination.longitude, destination.latitude],
-					],
-				}),
-			},
-		);
+		const body = await this.request("rota", DIRECTIONS_PATH, {
+			method: "POST",
+			body: JSON.stringify({
+				coordinates: [
+					[origin.longitude, origin.latitude],
+					[destination.longitude, destination.latitude],
+				],
+				radiuses: [MAX_SNAP_METERS, MAX_SNAP_METERS],
+			}),
+		});
 
 		const feature = (
 			body as {
@@ -213,24 +226,33 @@ export class RoutingService {
 			.join(" ");
 
 		if (streetLine) params.set("address", streetLine);
-		if (address.neighborhood) params.set("neighbourhood", address.neighborhood);
+		// O bairro não é enviado: quando o ORS não o reconhece, o resultado cai no centro da cidade
 		if (address.city) params.set("locality", address.city);
 		if (address.state) params.set("region", address.state);
 		if (address.zip_code) params.set("postalcode", address.zip_code);
 
-		return this.geocode("/geocode/search/structured", params);
+		return this.geocode(GEOCODE_STRUCTURED_PATH, params);
 	}
 
 	/**
-	 * Converte um CEP (8 dígitos) em coordenadas, usado na simulação da PDP.
+	 * Converte um CEP (8 dígitos) em coordenadas, usado na simulação da PDP. No Brasil, a busca
+	 * do ORS só pelo CEP devolve o país inteiro, então o ViaCEP informa antes a rua e a cidade.
+	 * CEP geral de município (sem rua) leva ao centro da cidade.
 	 */
 	async geocodePostalCode(zipCode: string): Promise<Coordinates> {
-		const params = new URLSearchParams({
-			country: "BR",
-			size: "1",
-			postalcode: zipCode,
+		const cacheKey = `cep:${zipCode}`;
+		const cached = this.geocodeCache.get(cacheKey);
+		if (cached) return cached;
+
+		const address = await this.lookupPostalCode(zipCode);
+		const coordinates = await this.geocodeStructuredAddress({
+			street: address.logradouro,
+			city: address.localidade,
+			state: address.uf,
 		});
-		return this.geocode("/geocode/search/structured", params);
+
+		this.geocodeCache.set(cacheKey, coordinates);
+		return coordinates;
 	}
 
 	/**
@@ -242,7 +264,7 @@ export class RoutingService {
 			"boundary.country": "BR",
 			size: "1",
 		});
-		return this.geocode("/geocode/search", params);
+		return this.geocode(GEOCODE_SEARCH_PATH, params);
 	}
 
 	clearCache(): void {
@@ -287,6 +309,28 @@ export class RoutingService {
 
 		this.geocodeCache.set(cacheKey, coordinates);
 		return coordinates;
+	}
+
+	private async lookupPostalCode(zipCode: string): Promise<ViaCepAddress> {
+		let body: ViaCepAddress | null;
+		try {
+			const response = await fetch(`${VIACEP_BASE_URL}/${zipCode}/json/`, {
+				signal: AbortSignal.timeout(
+					Number(process.env.ORS_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS,
+				),
+			});
+			if (!response.ok) throw new Error(`HTTP ${response.status}`);
+			body = (await response.json()) as ViaCepAddress | null;
+		} catch {
+			// Sem o CEP no log (dado pessoal)
+			console.error("[ViaCEP] Falha na consulta do CEP");
+			throw new AppError(UNAVAILABLE_MESSAGE, 503);
+		}
+
+		if (!body || body.erro || !body.localidade || !body.uf) {
+			throw new AppError(ADDRESS_NOT_FOUND_MESSAGE, 422);
+		}
+		return body;
 	}
 
 	private async request(

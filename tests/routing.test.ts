@@ -91,7 +91,9 @@ describe("RoutingService.getDrivingRoute (VER-91)", () => {
 		await service.getDrivingRoute(ORIGIN, DESTINATION);
 
 		const [url, init] = fetchMock.mock.calls[0];
-		expect(String(url)).toBe(`${BASE_URL}/v2/directions/driving-car/geojson`);
+		expect(String(url)).toBe(
+			`${BASE_URL}/openrouteservice/v2/directions/driving-car/geojson`,
+		);
 		expect(String(url)).not.toContain(API_KEY);
 		expect(init.headers.Authorization).toBe(API_KEY);
 		expect(JSON.parse(init.body)).toEqual({
@@ -99,6 +101,7 @@ describe("RoutingService.getDrivingRoute (VER-91)", () => {
 				[-50.6, -23.1],
 				[-50.65, -23.18],
 			],
+			radiuses: [5000, 5000],
 		});
 	});
 
@@ -220,6 +223,30 @@ describe("RoutingService geocodificação", () => {
 		],
 	});
 
+	it("sem ORS_BASE_URL chama rota e geocodificação no api.heigit.org", async () => {
+		delete process.env.ORS_BASE_URL;
+		fetchMock
+			.mockResolvedValueOnce(jsonResponse(200, directionsBody))
+			.mockResolvedValueOnce(jsonResponse(200, geocodeBody("address")));
+		const service = new RoutingService();
+
+		try {
+			await service.getDrivingRoute(ORIGIN, DESTINATION);
+			await service.geocodeText("Rua dos Testes");
+		} finally {
+			process.env.ORS_BASE_URL = BASE_URL;
+		}
+
+		const called = fetchMock.mock.calls.map(([url]) => {
+			const { origin, pathname } = new URL(String(url));
+			return `${origin}${pathname}`;
+		});
+		expect(called).toEqual([
+			"https://api.heigit.org/openrouteservice/v2/directions/driving-car/geojson",
+			"https://api.heigit.org/pelias/v1/search",
+		]);
+	});
+
 	it("converte o endereço estruturado em coordenadas, restrito ao Brasil", async () => {
 		fetchMock.mockResolvedValue(jsonResponse(200, geocodeBody("address")));
 		const service = new RoutingService();
@@ -228,21 +255,73 @@ describe("RoutingService geocodificação", () => {
 			zip_code: "86300000",
 			street: "Rua dos Testes",
 			number: "100",
+			neighborhood: "Centro",
 			city: "Cornélio Procópio",
 			state: "PR",
 		});
 
 		expect(point).toEqual({ latitude: -23.18, longitude: -50.65 });
 		const url = new URL(String(fetchMock.mock.calls[0][0]));
-		expect(url.pathname).toBe("/geocode/search/structured");
+		expect(url.pathname).toBe("/pelias/v1/search/structured");
 		expect(url.searchParams.get("country")).toBe("BR");
 		expect(url.searchParams.get("postalcode")).toBe("86300000");
 		expect(url.searchParams.get("address")).toBe("Rua dos Testes 100");
 		expect(url.searchParams.get("api_key")).toBeNull();
+		expect(url.searchParams.get("neighbourhood")).toBeNull();
+	});
+
+	const viaCepBody = {
+		logradouro: "Rua XV de Novembro",
+		localidade: "Curitiba",
+		uf: "PR",
+	};
+
+	it("no CEP, consulta o ViaCEP e busca pela rua e cidade, sem repetir a consulta", async () => {
+		fetchMock
+			.mockResolvedValueOnce(jsonResponse(200, viaCepBody))
+			.mockResolvedValueOnce(jsonResponse(200, geocodeBody("street")));
+		const service = new RoutingService();
+
+		await service.geocodePostalCode("80020310");
+		const point = await service.geocodePostalCode("80020310");
+
+		expect(point).toEqual({ latitude: -23.18, longitude: -50.65 });
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+		const [viaCepUrl, viaCepInit] = fetchMock.mock.calls[0];
+		expect(String(viaCepUrl)).toBe("https://viacep.com.br/ws/80020310/json/");
+		expect(viaCepInit.headers).toBeUndefined();
+		const url = new URL(String(fetchMock.mock.calls[1][0]));
+		expect(url.searchParams.get("address")).toBe("Rua XV de Novembro");
+		expect(url.searchParams.get("locality")).toBe("Curitiba");
+		expect(url.searchParams.get("region")).toBe("PR");
+		expect(url.searchParams.get("postalcode")).toBeNull();
+	});
+
+	it("CEP inexistente: 422 sem chamar o ORS", async () => {
+		fetchMock.mockResolvedValue(jsonResponse(200, { erro: "true" }));
+		const service = new RoutingService();
+
+		await expect(service.geocodePostalCode("99999999")).rejects.toMatchObject({
+			statusCode: 422,
+		});
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+	});
+
+	it("ViaCEP fora do ar: 503 sem registrar o CEP no log", async () => {
+		fetchMock.mockRejectedValue(new TypeError("fetch failed"));
+		const service = new RoutingService();
+
+		await expect(service.geocodePostalCode("80020310")).rejects.toMatchObject({
+			statusCode: 503,
+		});
+		expect(loggedText()).toContain("ViaCEP");
+		expect(loggedText()).not.toContain("80020310");
 	});
 
 	it("resultado amplo demais (estado ou país) não serve para frete: 422", async () => {
-		fetchMock.mockResolvedValue(jsonResponse(200, geocodeBody("region")));
+		fetchMock
+			.mockResolvedValueOnce(jsonResponse(200, viaCepBody))
+			.mockResolvedValueOnce(jsonResponse(200, geocodeBody("region")));
 		const service = new RoutingService();
 
 		await expect(service.geocodePostalCode("86300000")).rejects.toMatchObject({

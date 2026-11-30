@@ -59,7 +59,7 @@ async function fakeOrsFetch(input: string | URL | Request): Promise<Response> {
 		});
 	}
 
-	if (url.includes("/geocode/")) {
+	if (url.includes("/pelias/")) {
 		return jsonResponse(200, {
 			type: "FeatureCollection",
 			features: [
@@ -72,6 +72,14 @@ async function fakeOrsFetch(input: string | URL | Request): Promise<Response> {
 					properties: { layer: "address" },
 				},
 			],
+		});
+	}
+
+	if (url.startsWith("https://viacep.com.br/")) {
+		return jsonResponse(200, {
+			logradouro: "Rua dos Testes",
+			localidade: "Cornélio Procópio",
+			uf: "PR",
 		});
 	}
 
