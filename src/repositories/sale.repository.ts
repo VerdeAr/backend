@@ -1,5 +1,5 @@
 import { AppDataSource } from "@/config/database";
-import type { SaleStatus } from "@/entities/enums";
+import { SaleStatus } from "@/entities/enums";
 import { Sale } from "@/entities/Sale";
 import { SELLER_PENDING_STATUSES } from "@/services/sale-status";
 
@@ -131,6 +131,20 @@ export const saleRepository = AppDataSource.getRepository(Sale).extend({
 			.where("sale.status IN (:...statuses)", {
 				statuses: SELLER_PENDING_STATUSES,
 			})
+			.select("COUNT(DISTINCT sale.id)", "count")
+			.getRawOne();
+
+		return Number(result?.count || 0);
+	},
+
+	// Total de vendas do perfil público (VER-71): vendas FINALIZADA com algum produto do vendedor
+	async countFinalizedBySellerId(sellerId: string): Promise<number> {
+		const result = await this.createQueryBuilder("sale")
+			.innerJoin("sale.items", "item")
+			.innerJoin("item.product", "product", "product.seller_id = :sellerId", {
+				sellerId,
+			})
+			.where("sale.status = :status", { status: SaleStatus.FINALIZADA })
 			.select("COUNT(DISTINCT sale.id)", "count")
 			.getRawOne();
 

@@ -13,6 +13,7 @@ API RESTful do **VerdeAr**, um marketplace que conecta produtores familiares e o
 - **Pedidos do vendedor:** cada vendedor vê e gerencia apenas os pedidos que contêm seus produtos, com página de detalhe, linha do tempo de status e o fluxo Recebido → Em Preparação → A Caminho → Concluído.
 - **Ajuste com consentimento:** o vendedor propõe ajuste de quantidade ou pesagem e o cliente aceita ou recusa; não há alteração unilateral.
 - **Avaliações:** nota de 1 a 5 e comentário opcional, apenas para pedidos finalizados.
+- **Perfil público do produtor:** fazenda, tempo na plataforma, localização geral, reputação, total de vendas e produtos ativos, sem dados pessoais.
 - **Documentação OpenAPI/Swagger** de todos os endpoints.
 
 ## Stack
@@ -217,6 +218,7 @@ Detalhes de parâmetros e respostas estão no Swagger.
 | `/produtos` | Vitrine: listagem e detalhe | Público |
 | `/categorias` | Categorias | Público |
 | `/unidades-medida` | Unidades de medida | Público |
+| `/vendedores/:id` | Perfil público do produtor (o `id` é o `sellers.id`) | Público |
 | `/vendedor/produtos` | Catálogo do vendedor (CRUD) | Vendedor |
 | `/vendedor/pedidos` | Pedidos do vendedor: lista, detalhe, mudança de status e proposta de ajuste | Vendedor |
 | `/carrinho` | Carrinho persistente | Logado |

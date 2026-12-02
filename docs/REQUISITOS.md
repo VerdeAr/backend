@@ -36,7 +36,7 @@ Requisitos do produto, com o estado de cada um. O VerdeAr é um marketplace que 
 | RF-02 | O cadastro de Vendedor aceita CNPJ válido, nome da fazenda e descrição. | B, F | Implementado | VER-38 |
 | RF-03 | E-mail, CPF e CNPJ não podem se repetir na plataforma. | B | Implementado | VER-38 |
 | RF-04 | O usuário entra com e-mail e senha e encerra a sessão pelo logout. | B, F | Implementado | VER-38 |
-| RF-05 | A sessão é mantida por cookie HTTP-Only; o token nunca fica acessível a JavaScript. | B, F | Em desenvolvimento | VER-74 |
+| RF-05 | A sessão é mantida por cookie HTTP-Only; o token nunca fica acessível a JavaScript (nem no corpo da resposta do login e do cadastro). | B, F | Implementado | VER-74, VER-110 |
 | RF-06 | O usuário edita nome, telefone, endereço e bairro; o Vendedor também edita nome da fazenda e descrição. | B, F | Implementado | VER-38 |
 | RF-07 | O usuário troca a senha informando a senha atual e confirmando a nova. | B, F | Implementado | VER-38 |
 | RF-08 | O Vendedor define o valor do frete fixo (não negativo; inicia em R$ 0,00). | B, F | Implementado | VER-38 |
@@ -54,7 +54,7 @@ Requisitos do produto, com o estado de cada um. O VerdeAr é um marketplace que 
 | RF-14 | A página do produto (`/produtos/:id`) mostra galeria, preço, estoque, descrição, produtor, média e quantidade de avaliações. | B, F | Implementado (QA em curso) | VER-66 |
 | RF-15 | Na página do produto o cliente escolhe a quantidade (limitada ao estoque) e adiciona à sacola; o clique no card da vitrine leva até ela. | F | Implementado (QA em curso) | VER-66 |
 | RF-16 | O catálogo oferece as categorias (Hortifrúti, Laticínios, Grãos, Pães e Massas, Temperos, Bebidas, Doces, Carnes e Ovos) e as unidades de medida (kg, g, L, ml, un, dz, pct, cx). | B | Implementado | VER-37 |
-| RF-17 | O visitante vê o perfil público do produtor (frontend `/vendedores/:id`, API `GET /vendedores/:id`) com a história da fazenda, práticas, localização geral, reputação, depoimentos e produtos ativos, com links a partir do card e da página do produto. | B, F | Planejado | VER-70 |
+| RF-17 | O visitante vê o perfil público do produtor (frontend `/vendedores/:id`, API `GET /vendedores/:id`) com a história da fazenda, práticas, localização geral, reputação, depoimentos e produtos ativos, com links a partir do card e da página do produto. | B, F | Parcial (API `GET /vendedores/:id` pronta na VER-71; tela na VER-72) | VER-70 |
 
 ### 2.3 Gestão de produtos (Vendedor)
 
@@ -138,7 +138,7 @@ Requisitos do produto, com o estado de cada um. O VerdeAr é um marketplace que 
 |---|---|---|---|
 | RNF-01 | Segurança | Senhas são guardadas com hash bcrypt e o hash nunca sai nas respostas da API (coluna fora das consultas por padrão); nenhuma senha ou token é gravado no código, e a configuração vem de variáveis de ambiente. | Implementado (VER-108) |
 | RNF-02 | Segurança | Rotas privadas exigem JWT válido (401 sem token) e rotas de Vendedor validam o papel (403). | Implementado |
-| RNF-03 | Segurança | O JWT fica em cookie `HttpOnly` (`Secure` em produção, `SameSite`), inacessível por `document.cookie` e `localStorage`; o Axios envia com `withCredentials`. | Em desenvolvimento (VER-74) |
+| RNF-03 | Segurança | O JWT fica em cookie `HttpOnly` (`Secure` em produção, `SameSite`), inacessível por `document.cookie` e `localStorage`; o Axios envia com `withCredentials`. O login e o cadastro não devolvem o JWT no corpo. | Implementado (VER-74 e VER-110) |
 | RNF-04 | Segurança | O CORS libera apenas as origens configuradas em `CORS_ORIGIN`. | Implementado |
 | RNF-05 | Segurança | Upload de imagens por URL assinada e temporária, sem passar o arquivo pelo servidor da API. | Em andamento (backend na VER-87: URL de `PUT` de 5 min com tipo e tamanho assinados) |
 | RNF-06 | Integridade | Operações que mexem em estoque ou em várias tabelas são transacionais, com bloqueio de escrita no produto para evitar venda acima do estoque. | Implementado |

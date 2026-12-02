@@ -18,6 +18,7 @@ Escopo migrado e ativo:
 | Checkout | `Sale`, `SaleProduct` e `Payment` criados em uma transação, com lock pessimista de estoque. |
 | Pedidos do vendedor | Listagem filtrável por status, detalhe com linha do tempo, contador de pendentes, máquina de estados (Recebido, Em Preparação, A Caminho, Concluído) com estorno atômico no cancelamento e ajuste de itens com consentimento do cliente (VER-95). |
 | Avaliações | Criação por clientes em vendas finalizadas e listagem pública por vendedor ou produto. |
+| Perfil público do produtor | `GET /vendedores/:id` com fazenda, localização geral, reputação, total de vendas e produtos ativos, sem dados pessoais (VER-71). |
 | Documentação | OpenAPI 3.0 com interface em `/docs` e especificação em `/docs.json`, cobrindo todas as rotas ativas. |
 
 Modelado, mas **sem endpoints** hoje: `Shipping` (frete por bairro). A comunicação e tempo real com `Chat` e `Message` está implementada via Socket.io e endpoints REST em `/chats` (VER-58/VER-59).
@@ -166,7 +167,7 @@ Pontos importantes do modelo:
 
 ## 7. Autenticação e autorização
 
-- **Emissão:** `POST /auth/register` e `POST /auth/login` gravam o JWT em um cookie `token` (`httpOnly`, `sameSite: lax`, `secure` apenas em produção, validade de 7 dias). O frontend depende exclusivamente desse cookie (VER-74): o token não fica acessível a JavaScript, então não está em `localStorage` nem em `document.cookie`.
+- **Emissão:** `POST /auth/register` e `POST /auth/login` gravam o JWT em um cookie `token` (`httpOnly`, `sameSite: lax`, `secure` apenas em produção, validade de 7 dias). O frontend depende exclusivamente desse cookie (VER-74): o token não fica acessível a JavaScript, então não está em `localStorage` nem em `document.cookie`. O corpo da resposta traz só `{ user }`; o JWT **nunca** vai no corpo (VER-110), e o `tests/auth-cookie.test.ts` falha se ele voltar a aparecer.
 - **Leitura:** `ensureAuthenticated` lê o token do cookie `token`. O cabeçalho `Authorization: Bearer <token>` continua aceito como alternativa para clientes de API. O Swagger declara os dois esquemas (`cookieAuth` e `bearerAuth`); as rotas protegidas aceitam qualquer um.
 - **Payload do JWT:** `{ id, role }`, com expiração de 7 dias. Não há refresh token.
 - **Resposta de erro:** 401 para token ausente, inválido ou expirado; 403 quando o papel não é permitido.
@@ -178,6 +179,7 @@ Pontos importantes do modelo:
 | Recurso | Público | Cliente | Vendedor |
 |---|:-:|:-:|:-:|
 | Vitrine (`/produtos`), `/categorias`, `/bairros`, `/unidades-medida` | ✔ | ✔ | ✔ |
+| Perfil público do produtor (`GET /vendedores/:id`) | ✔ | ✔ | ✔ |
 | `POST /frete/calcular-rota` (simulação de frete, 30 req/min por IP) | ✔ | ✔ | ✔ |
 | Listar avaliações por vendedor ou produto | ✔ | ✔ | ✔ |
 | Registro, login e logout | ✔ | ✔ | ✔ |
@@ -320,6 +322,16 @@ Enviados pelo SDK do Resend a partir de `src/services/email.service.ts` (VER-83)
 
 ### Avaliações
 - Só o cliente dono da venda avalia, apenas vendas `FINALIZADA` e uma vez por venda.
+
+### Perfil público do produtor (VER-71, RF-17)
+- `GET /vendedores/:id` é público. O `:id` é o `sellers.id` (o mesmo de `product.seller.id` e de `GET /avaliacoes/vendedor/:sellerId`), não o `user_id`. O plural `/vendedores` é público; o singular `/vendedor/...` segue reservado ao painel autenticado.
+- Resposta: `id`, `name`, `farm_name`, `description`, `member_since` (`sellers.created_at`), `location` (`neighborhood`, `city` e `state`), `rating` (`average` de 1 a 5 com uma casa decimal e `count`), `total_sales` e `products`.
+- **Localização geral:** vem do endereço estruturado do usuário (`neighborhood_name`, `city` e `state`, VER-63); em cadastros legados, o bairro e a cidade caem para o `Neighborhood` vinculado. Logradouro, número, CEP, complemento e a origem do frete (latitude e longitude) não saem.
+- **Reputação:** média e quantidade das avaliações das vendas que contêm produtos do vendedor, a mesma base de `GET /avaliacoes/vendedor/:sellerId` (`reviewRepository.getSellerRatingStats`). Sem avaliações, `{ average: 0, count: 0 }`.
+- **Total de vendas:** vendas `FINALIZADA` distintas com algum produto do vendedor (`saleRepository.countFinalizedBySellerId`).
+- **Produtos:** lista completa, sem paginação, só ativos e com estoque (mesma regra da vitrine), ordenada do mais novo para o mais antigo, com `average_rating` e `review_count` e sem `seller.user`. Para paginar, o frontend pode usar `GET /produtos?vendedorId=`.
+- **Privacidade:** `sellerRepository.findPublicProfile` seleciona só os campos públicos com `addSelect`, no padrão da VER-108. Não use `relations: { user: true }` nem `leftJoinAndSelect` no usuário nessa consulta. O `tests/seller-public.test.ts` falha se e-mail, CPF, telefone, CNPJ, senha ou partes do endereço completo aparecerem.
+- Vendedor inexistente ou com a conta desativada (`users.is_active = false`) responde 404 "Vendedor não encontrado."; `:id` que não seja UUID responde 400.
 
 ---
 

@@ -22,9 +22,10 @@ function setAuthCookie(res: Response, token: string) {
 export class AuthController {
 	async register(req: Request, res: Response, next: NextFunction) {
 		try {
-			const result = await authService.register(req.body);
-			setAuthCookie(res, result.token);
-			return res.status(201).json(result);
+			const { token, user } = await authService.register(req.body);
+			setAuthCookie(res, token);
+			// O JWT fica só no cookie HttpOnly; nunca vai no corpo (VER-110)
+			return res.status(201).json({ user });
 		} catch (error) {
 			next(error);
 		}
@@ -32,9 +33,10 @@ export class AuthController {
 
 	async login(req: Request, res: Response, next: NextFunction) {
 		try {
-			const result = await authService.login(req.body);
-			setAuthCookie(res, result.token);
-			return res.status(200).json(result);
+			const { token, user } = await authService.login(req.body);
+			setAuthCookie(res, token);
+			// O JWT fica só no cookie HttpOnly; nunca vai no corpo (VER-110)
+			return res.status(200).json({ user });
 		} catch (error) {
 			next(error);
 		}

@@ -12,6 +12,7 @@ import { reviewRoutes } from "./review.routes";
 import { saleRoutes } from "./sale.routes";
 import { sellerOrderRoutes } from "./seller-order.routes";
 import { sellerProductRoutes } from "./seller-product.routes";
+import { sellerPublicRoutes } from "./seller-public.routes";
 import { shippingRoutes } from "./shipping.routes";
 import { uploadRoutes } from "./upload.routes";
 
@@ -26,6 +27,7 @@ router.use("/categorias", categoryRoutes);
 router.use("/unidades-medida", measurementUnitRoutes);
 router.use("/vendedor/produtos", sellerProductRoutes);
 router.use("/vendedor/pedidos", sellerOrderRoutes);
+router.use("/vendedores", sellerPublicRoutes);
 router.use("/carrinho", cartRoutes);
 router.use("/vendas", saleRoutes);
 router.use("/avaliacoes", reviewRoutes);
