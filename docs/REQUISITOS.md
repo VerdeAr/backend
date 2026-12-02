@@ -53,7 +53,7 @@ Requisitos do produto, com o estado de cada um. O VerdeAr é um marketplace que 
 | RF-14 | A página do produto (`/produtos/:id`) mostra galeria, preço, estoque, descrição, produtor, média e quantidade de avaliações. | B, F | Implementado (QA em curso) | VER-66 |
 | RF-15 | Na página do produto o cliente escolhe a quantidade (limitada ao estoque) e adiciona à sacola; o clique no card da vitrine leva até ela. | F | Implementado (QA em curso) | VER-66 |
 | RF-16 | O catálogo oferece as categorias (Hortifrúti, Laticínios, Grãos, Pães e Massas, Temperos, Bebidas, Doces, Carnes e Ovos) e as unidades de medida (kg, g, L, ml, un, dz, pct, cx). | B | Implementado | VER-37 |
-| RF-17 | O visitante vê o perfil público do produtor (frontend `/vendedores/:id`, API `GET /vendedores/:id`) com a história da fazenda, práticas, localização geral, reputação, depoimentos e produtos ativos, com links a partir do card e da página do produto. | B, F | Planejado | VER-70 |
+| RF-17 | O visitante vê o perfil público do produtor (frontend `/vendedores/:id`, API `GET /vendedores/:id`) com a história da fazenda, práticas, localização geral, reputação, depoimentos e produtos ativos, com links a partir do card e da página do produto. | B, F | Parcial (API `GET /vendedores/:id` pronta na VER-71; tela na VER-72) | VER-70 |
 
 ### 2.3 Gestão de produtos (Vendedor)
 

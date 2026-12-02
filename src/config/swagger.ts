@@ -98,6 +98,11 @@ export const swaggerDoc = {
 			name: "Produtos (Público)",
 			description: "Vitrine pública: listagem com filtros e detalhe do produto",
 		},
+		{
+			name: "Vendedores (Público)",
+			description:
+				"Perfil público do produtor: fazenda, localização geral, reputação e produtos (VER-71)",
+		},
 		{ name: "Categorias", description: "Categorias de produtos" },
 		{
 			name: "Unidades de Medida",
@@ -675,6 +680,108 @@ export const swaggerDoc = {
 						},
 						required: ["average_rating", "review_count"],
 					},
+				],
+			},
+			SellerPublicProduct: {
+				description:
+					"Produto ativo e com estoque do perfil público, com as métricas de avaliação e sem os dados do produtor",
+				allOf: [
+					{ $ref: "#/components/schemas/Product" },
+					{
+						type: "object",
+						properties: {
+							average_rating: {
+								type: "number",
+								description:
+									"Média das notas (1 casa decimal); 0 quando não há avaliações",
+								example: 4.5,
+							},
+							review_count: { type: "integer", example: 12 },
+						},
+						required: ["average_rating", "review_count"],
+					},
+				],
+			},
+			SellerPublicProfile: {
+				type: "object",
+				description:
+					"Perfil público do produtor. Nunca traz e-mail, CPF, telefone, CNPJ, endereço completo nem senha.",
+				properties: {
+					id: {
+						type: "string",
+						format: "uuid",
+						description: "ID do vendedor (`sellers.id`)",
+					},
+					name: { type: "string", example: "Maria da Silva" },
+					farm_name: {
+						type: "string",
+						nullable: true,
+						example: "Sítio Boa Terra",
+					},
+					description: {
+						type: "string",
+						nullable: true,
+						example: "Hortaliças orgânicas cultivadas pela família desde 1998.",
+					},
+					member_since: {
+						type: "string",
+						format: "date-time",
+						description: "Data de cadastro do vendedor na plataforma",
+					},
+					location: {
+						type: "object",
+						description: "Localização geral (sem o endereço completo)",
+						properties: {
+							neighborhood: {
+								type: "string",
+								nullable: true,
+								example: "Centro",
+							},
+							city: {
+								type: "string",
+								nullable: true,
+								example: "Cornélio Procópio",
+							},
+							state: { type: "string", nullable: true, example: "PR" },
+						},
+						required: ["neighborhood", "city", "state"],
+					},
+					rating: {
+						type: "object",
+						description:
+							"Avaliações das vendas que contêm produtos do vendedor",
+						properties: {
+							average: {
+								type: "number",
+								description:
+									"Média das notas de 1 a 5 (1 casa decimal); 0 quando não há avaliações",
+								example: 4.7,
+							},
+							count: { type: "integer", example: 23 },
+						},
+						required: ["average", "count"],
+					},
+					total_sales: {
+						type: "integer",
+						description:
+							"Quantidade de vendas FINALIZADA com algum produto do vendedor",
+						example: 41,
+					},
+					products: {
+						type: "array",
+						items: { $ref: "#/components/schemas/SellerPublicProduct" },
+					},
+				},
+				required: [
+					"id",
+					"name",
+					"farm_name",
+					"description",
+					"member_since",
+					"location",
+					"rating",
+					"total_sales",
+					"products",
 				],
 			},
 			AuthResponse: {
@@ -2381,6 +2488,47 @@ export const swaggerDoc = {
 						content: {
 							"application/json": {
 								schema: { $ref: "#/components/schemas/ErrorResponse" },
+							},
+						},
+					},
+				},
+			},
+		},
+		"/vendedores/{id}": {
+			get: {
+				tags: ["Vendedores (Público)"],
+				summary: "Obter o perfil público de um produtor",
+				description:
+					"Rota pública, sem autenticação. O `id` é o do vendedor (`sellers.id`, o mesmo de `product.seller.id`), não o do usuário. " +
+					"Traz a fazenda, o tempo na plataforma, a localização geral (bairro, cidade e UF), a reputação, o total de vendas finalizadas " +
+					"e os produtos ativos com estoque. Vendedor inexistente ou com a conta desativada responde 404.",
+				parameters: [idPathParameter],
+				responses: {
+					200: {
+						description: "Perfil público retornado com sucesso",
+						headers: {
+							"Cache-Control": {
+								schema: { type: "string", example: "no-cache" },
+								description:
+									"Exige revalidação condicional no servidor via ETag",
+							},
+						},
+						content: {
+							"application/json": {
+								schema: { $ref: "#/components/schemas/SellerPublicProfile" },
+							},
+						},
+					},
+					400: { $ref: "#/components/responses/ValidationError" },
+					404: {
+						description: "Vendedor não encontrado ou com a conta desativada",
+						content: {
+							"application/json": {
+								schema: { $ref: "#/components/schemas/ErrorResponse" },
+								example: {
+									success: false,
+									message: "Vendedor não encontrado.",
+								},
 							},
 						},
 					},

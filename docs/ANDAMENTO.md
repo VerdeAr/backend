@@ -75,6 +75,7 @@ Resultado: os ambientes de **homologação** e **produção** estão no ar, com 
 | VER-66 — PDP | A fazer (o Jira não atualizou a tarefa) | VER-67 Feito (no `main`) | VER-68 Feito | VER-69 A fazer |
 | VER-51 — Data loaders do React Router | Fazendo | VER-52 **Revisão** (suporte a aliases de query e sanitização de vazios) | VER-53 Feito | VER-54 A fazer |
 | VER-86 — Imagens na Cloudflare R2 | A fazer (a tarefa; o backend já começou) | VER-87 **Fazendo** (branch `feat/VER-87-upload-imagens-r2`: cliente S3 da R2, `POST /upload/presigned-url` com tipo e tamanho assinados, 503 sem configuração e testes sem rede) | VER-88 **Revisão** (PR #42, aguarda o contrato no `main`) | — |
+| VER-70 — Perfil público do produtor | A fazer (a tarefa; o backend já começou) | VER-71 **Revisão** (branch `feat/VER-71-perfil-publico-vendedor`: `GET /vendedores/:id` público com fazenda, localização geral, reputação, total de vendas finalizadas e produtos ativos, sem dados pessoais, e testes de integração) | VER-72 A fazer | — |
 | VER-94 — Painel do vendedor e workflow de pedidos | A fazer (a tarefa; o backend já começou) | VER-95 **Fazendo** (branch `feat/VER-95-detalhe-pedido-ajuste-consentimento`: detalhe, máquina de estados, histórico, ajuste com consentimento e testes) | VER-96 A fazer | VER-97 A fazer |
 
 ---
@@ -83,9 +84,7 @@ Resultado: os ambientes de **homologação** e **produção** estão no ar, com 
 
 Itens com trabalho de backend previsto, na ordem do Jira:
 
-| Tarefa | Backend previsto |
-|---|---|
-| VER-70 — Perfil público do produtor | VER-71: endpoint público `GET /vendedores/:id`. |
+Nenhum item com backend previsto e ainda não iniciado.
 
 Itens sem trabalho de backend: VER-48 (subcomponentização do frontend) e VER-55 (`errorElement` e página 404).
 
@@ -98,6 +97,7 @@ Itens sem trabalho de backend: VER-48 (subcomponentização do frontend) e VER-5
 - A entidade `CartItem` declara `UNIQUE (cart_id, product_id)`, mas a constraint não existe no banco; o `migration:generate` sempre a propõe. Corrigir em uma migration própria ainda não tem tarefa.
 - **VER-91 e VER-92 (frete por km):** pontos a confirmar com o TL. (1) O PR do frontend da VER-92 chama o OpenRouteService direto do navegador, o que expõe a chave da API, e calcula o frete por conta própria; o esperado é consumir `POST /frete/calcular-rota` e o `shipping_details` do carrinho. (2) O endpoint e as respostas de produto expõem a origem exata do produtor (o RF-17 fala em "localização geral"). (3) O limite de 30 req/min usa `req.ip`; atrás de proxy reverso, é preciso definir `TRUST_PROXY` (criada na VER-83) nos ambientes para não somar todos os visitantes no mesmo IP.
 - **VER-87 (upload R2), pontos a alinhar com o TL:** (1) restringir o `image_url` só a URLs do `R2_PUBLIC_URL` (hoje aceita qualquer URL); (2) arquivos órfãos no bucket (regra de ciclo de vida); (3) URL pública `r2.dev` em homologação ou domínio próprio em produção; (4) fotos de perfil ou de propriedade, já que esta entrega cobre só `products/`. As variáveis `R2_*` precisam ser cadastradas na homologação e na produção.
+- `GET /produtos` e `GET /produtos/:id` devolvem o `email` e o `phone` do produtor em `seller.user` (`productRepository.findFiltered` e `findByIdWithDetails`). O perfil público da VER-71 não expõe esses dados; confirmar com o TL se a vitrine deve seguir o mesmo padrão (ainda sem tarefa).
 - O `POST /vendas/checkout` devolve a entidade crua da venda (pagamento como objeto e itens sem `product_name`), diferente do `GET /vendas/:id`. O frontend contorna isso buscando o pedido pelo ID. Ajustar para devolver a venda formatada ainda não tem tarefa.
 
 ---
@@ -114,6 +114,7 @@ Quando as tarefas abaixo forem entregues, revise estas partes de `ARQUITETURA.md
 | VER-86 | Backend documentado na VER-87 (`ARQUITETURA.md` §3, §8 Catálogo e §11; variáveis no `README.md` e no `CICD.md`). Revisar após o frontend (VER-88) e a decisão sobre restringir o `image_url` ao `R2_PUBLIC_URL`. |
 | VER-94 | Feito na VER-95 (máquina de estados, histórico e ajustes em `ARQUITETURA.md` §6 e §8). Revisar após a QA da VER-97. |
 | VER-74 | A VER-110 tirou o JWT do corpo do login e do cadastro e documentou isso em `ARQUITETURA.md` §7. Concluída a QA (VER-77), remover as ressalvas que restarem sobre o cookie. |
+| VER-70 | Backend documentado na VER-71 (`ARQUITETURA.md` §1, §7 e §8 *Perfil público do produtor*). Revisar após a tela (VER-72). |
 
 ---
 
