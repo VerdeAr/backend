@@ -108,4 +108,19 @@ export const productRepository = AppDataSource.getRepository(Product).extend({
 			.orderBy("product.created_at", "DESC")
 			.getMany();
 	},
+
+	/**
+	 * Produtos do perfil público do vendedor (VER-71): mesma regra da vitrine,
+	 * só ativos e com estoque. Não carrega `seller.user`, pois o perfil já traz o vendedor.
+	 */
+	async findPublicBySeller(sellerId: string): Promise<Product[]> {
+		return this.createQueryBuilder("product")
+			.leftJoinAndSelect("product.category", "category")
+			.leftJoinAndSelect("product.measurement_unit", "measurement_unit")
+			.where("product.seller_id = :sellerId", { sellerId })
+			.andWhere("product.is_active = :isActive", { isActive: true })
+			.andWhere("product.stock > 0")
+			.orderBy("product.created_at", "DESC")
+			.getMany();
+	},
 });
