@@ -786,14 +786,12 @@ export const swaggerDoc = {
 			},
 			AuthResponse: {
 				type: "object",
+				description:
+					"Usuário autenticado. O JWT não vem no corpo: fica só no cookie HttpOnly `token` (VER-110).",
 				properties: {
-					token: {
-						type: "string",
-						description: "JWT, também gravado no cookie `token`",
-					},
 					user: { $ref: "#/components/schemas/UserResponse" },
 				},
-				required: ["token", "user"],
+				required: ["user"],
 			},
 			SuccessMessage: {
 				type: "object",
@@ -1739,7 +1737,7 @@ export const swaggerDoc = {
 				tags: ["Autenticação"],
 				summary: "Cadastrar novo usuário (Cliente ou Vendedor Rural)",
 				description:
-					"Cria o usuário e já o autentica: o JWT é devolvido no corpo e gravado no cookie HttpOnly `token`. " +
+					"Cria o usuário e já o autentica: o JWT é gravado só no cookie HttpOnly `token` e nunca vai no corpo da resposta. " +
 					"Para `role: VENDEDOR` o perfil de produtor (`seller`) é criado junto, com frete fixo inicial de 0.00. " +
 					"CPF e CNPJ aceitam máscara; apenas os dígitos são considerados e armazenados.",
 				requestBody: {
@@ -1925,9 +1923,9 @@ export const swaggerDoc = {
 		"/auth/login": {
 			post: {
 				tags: ["Autenticação"],
-				summary: "Autenticar usuário e gerar o token JWT",
+				summary: "Autenticar usuário",
 				description:
-					"Valida as credenciais, devolve o JWT no corpo e o grava no cookie HttpOnly `token` (7 dias).",
+					"Valida as credenciais e grava o JWT só no cookie HttpOnly `token` (7 dias). O corpo traz apenas o usuário, sem o token.",
 				requestBody: {
 					required: true,
 					content: {
