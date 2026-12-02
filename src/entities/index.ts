@@ -6,6 +6,7 @@ export * from "./enums";
 export * from "./MeasurementUnit";
 export * from "./Message";
 export * from "./Neighborhood";
+export * from "./PasswordResetToken";
 export * from "./Payment";
 export * from "./PaymentMethod";
 export * from "./Product";
