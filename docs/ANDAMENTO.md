@@ -94,6 +94,7 @@ Itens sem trabalho de backend: VER-48 (subcomponentização do frontend) e VER-5
 ## 5. Pendências conhecidas
 
 - **VER-108 (bug, Revisão, branch `fix/VER-108-dados-sensiveis-chat`, ainda sem merge):** os endpoints de chat expunham o hash da senha, o CPF, o e-mail e o telefone do outro participante. A correção seleciona só os campos públicos no chat e oculta a senha por padrão em todas as consultas. Depois do merge, retirar este item.
+- **VER-110 (bug, Revisão, branch `fix/VER-110-token-fora-do-corpo-login`, ainda sem merge):** `POST /auth/login` e `POST /auth/register` devolviam o JWT no campo `token` do corpo, além do cookie HttpOnly. A correção responde só `{ user }`; o frontend já não lia esse campo. Depois do merge, retirar este item.
 - A entidade `CartItem` declara `UNIQUE (cart_id, product_id)`, mas a constraint não existe no banco; o `migration:generate` sempre a propõe. Corrigir em uma migration própria ainda não tem tarefa.
 - **VER-91 e VER-92 (frete por km):** pontos a confirmar com o TL. (1) O PR do frontend da VER-92 chama o OpenRouteService direto do navegador, o que expõe a chave da API, e calcula o frete por conta própria; o esperado é consumir `POST /frete/calcular-rota` e o `shipping_details` do carrinho. (2) O endpoint e as respostas de produto expõem a origem exata do produtor (o RF-17 fala em "localização geral"). (3) O limite de 30 req/min usa `req.ip`; atrás de proxy reverso, é preciso definir `TRUST_PROXY` (criada na VER-83) nos ambientes para não somar todos os visitantes no mesmo IP.
 - **VER-87 (upload R2), pontos a alinhar com o TL:** (1) restringir o `image_url` só a URLs do `R2_PUBLIC_URL` (hoje aceita qualquer URL); (2) arquivos órfãos no bucket (regra de ciclo de vida); (3) URL pública `r2.dev` em homologação ou domínio próprio em produção; (4) fotos de perfil ou de propriedade, já que esta entrega cobre só `products/`. As variáveis `R2_*` precisam ser cadastradas na homologação e na produção.
@@ -112,7 +113,7 @@ Quando as tarefas abaixo forem entregues, revise estas partes de `ARQUITETURA.md
 | VER-58 | O servidor Socket.io (VER-59) já está no `main`. A VER-108 já documentou os campos públicos do chat em §8. Depois da QA (VER-61), atualizar a visão de sistema, a autenticação e as limitações. |
 | VER-86 | Backend documentado na VER-87 (`ARQUITETURA.md` §3, §8 Catálogo e §11; variáveis no `README.md` e no `CICD.md`). Revisar após o frontend (VER-88) e a decisão sobre restringir o `image_url` ao `R2_PUBLIC_URL`. |
 | VER-94 | Feito na VER-95 (máquina de estados, histórico e ajustes em `ARQUITETURA.md` §6 e §8). Revisar após a QA da VER-97. |
-| VER-74 | Concluída a QA (VER-77), remover as ressalvas sobre o cookie e o token no corpo da resposta de login. |
+| VER-74 | A VER-110 tirou o JWT do corpo do login e do cadastro e documentou isso em `ARQUITETURA.md` §7. Concluída a QA (VER-77), remover as ressalvas que restarem sobre o cookie. |
 
 ---
 

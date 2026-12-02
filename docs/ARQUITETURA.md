@@ -164,7 +164,7 @@ Pontos importantes do modelo:
 
 ## 7. Autenticação e autorização
 
-- **Emissão:** `POST /auth/register` e `POST /auth/login` gravam o JWT em um cookie `token` (`httpOnly`, `sameSite: lax`, `secure` apenas em produção, validade de 7 dias). O frontend depende exclusivamente desse cookie (VER-74): o token não fica acessível a JavaScript, então não está em `localStorage` nem em `document.cookie`.
+- **Emissão:** `POST /auth/register` e `POST /auth/login` gravam o JWT em um cookie `token` (`httpOnly`, `sameSite: lax`, `secure` apenas em produção, validade de 7 dias). O frontend depende exclusivamente desse cookie (VER-74): o token não fica acessível a JavaScript, então não está em `localStorage` nem em `document.cookie`. O corpo da resposta traz só `{ user }`; o JWT **nunca** vai no corpo (VER-110), e o `tests/auth-cookie.test.ts` falha se ele voltar a aparecer.
 - **Leitura:** `ensureAuthenticated` lê o token do cookie `token`. O cabeçalho `Authorization: Bearer <token>` continua aceito como alternativa para clientes de API. O Swagger declara os dois esquemas (`cookieAuth` e `bearerAuth`); as rotas protegidas aceitam qualquer um.
 - **Payload do JWT:** `{ id, role }`, com expiração de 7 dias. Não há refresh token.
 - **Resposta de erro:** 401 para token ausente, inválido ou expirado; 403 quando o papel não é permitido.
