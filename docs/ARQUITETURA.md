@@ -119,6 +119,7 @@ erDiagram
     NEIGHBORHOOD ||--o{ USER : "mora em"
     USER ||--o| SELLER : "perfil de vendedor"
     USER ||--o| CART : "possui"
+    USER ||--o{ PASSWORD_RESET_TOKEN : "recuperação de senha"
     CART ||--o{ CART_ITEM : "contém"
     SELLER ||--o{ PRODUCT : "anuncia"
     CATEGORY ||--o{ PRODUCT : "classifica"
@@ -158,7 +159,8 @@ Pontos importantes do modelo:
 - **Frete por km (VER-91):** `sellers` guarda a origem (`latitude` e `longitude`, `numeric(10,7)`, nulas = sem origem), `shipping_base_fee` e `shipping_price_per_km` (`numeric(10,2)`, padrão 0, não negativos) e `max_delivery_radius_km` (nulo = sem limite). Constraints `CHECK` garantem as faixas válidas.
 - **Frete no pedido (VER-91):** `sales.shipping_amount` (`numeric(10,2)`, padrão 0) e `sales.shipping_distance_km` (nulo quando nenhum produtor cobra por km) são gravados no checkout e não mudam depois. Pedidos anteriores à migration ficam com frete 0, porque o valor real não era registrado.
 - **Endereço estruturado (VER-63):** `users` armazena o endereço estruturado em colunas específicas (`zip_code`, `street`, `number`, `complement`, `neighborhood_name`, `city`, `state`), que são a **fonte de verdade**. O campo legado `address` é **derivado** deles: no cadastro (`POST /auth/register`) e na atualização de perfil (`PUT /pessoa/cadastro`), sempre que algum campo estruturado é enviado, o texto é recomposto por `composeLegacyAddress` (`src/schemas/address.schema.ts`) a partir do endereço final do usuário (limitado a 255 caracteres), e um `address` enviado junto é ignorado. O `address` enviado sozinho segue aceito para clientes antigos. Na leitura, `formatFullAddress` monta o texto a partir dos campos estruturados e usa o `address` apenas como fallback de cadastros legados; consultas com `select` explícito (como `findSellerOrderDetail`) precisam selecionar as colunas estruturadas. Na resposta da API (`UserResponse`), o texto do bairro vem sempre em `neighborhood_name`, preservando o campo `neighborhood` para o objeto do relacionamento TypeORM.
-- **Migrations:** `InitialSchema1790124561841`, `AddStructuredAddressToUsers1790124600000` (VER-63), `SaleAdjustmentsAndStatusHistory1793827055534` (VER-95: novos status, ajustes, histórico e backfill do histórico dos pedidos existentes) e `AddDynamicShippingFields1794441600000` (VER-91: frete por km no vendedor e frete gravado no pedido), registradas manualmente em `src/config/database.ts`. Novas migrations precisam ser adicionadas à lista `migrations` do DataSource.
+- **Tokens de redefinição de senha (VER-120):** `password_reset_tokens` guarda `user_id` (`ON DELETE CASCADE`, com índice), `token_hash` (SHA-256 em hexadecimal, único), `expires_at`, `used_at` (nulo enquanto o link vale) e `created_at`, com datas `timestamptz`. O token em si nunca é gravado. Não tem `updated_at`: o registro só muda ao ser usado ou invalidado.
+- **Migrations:** `InitialSchema1790124561841`, `AddStructuredAddressToUsers1790124600000` (VER-63), `SaleAdjustmentsAndStatusHistory1793827055534` (VER-95: novos status, ajustes, histórico e backfill do histórico dos pedidos existentes), `AddDynamicShippingFields1794441600000` (VER-91: frete por km no vendedor e frete gravado no pedido) e `CreatePasswordResetTokens1796083200000` (VER-120: tokens de redefinição de senha), registradas manualmente em `src/config/database.ts`. Novas migrations precisam ser adicionadas à lista `migrations` do DataSource.
 
 ---
 
@@ -179,6 +181,7 @@ Pontos importantes do modelo:
 | `POST /frete/calcular-rota` (simulação de frete, 30 req/min por IP) | ✔ | ✔ | ✔ |
 | Listar avaliações por vendedor ou produto | ✔ | ✔ | ✔ |
 | Registro, login e logout | ✔ | ✔ | ✔ |
+| Recuperação de senha (`POST /auth/forgot-password` e `POST /auth/reset-password`) | ✔ | ✔ | ✔ |
 | `/auth/me`, `/pessoa/cadastro`, `/pessoa/senha` | | ✔ | ✔ |
 | Carrinho, checkout, histórico de compras | | ✔ | ✔ |
 | Criar avaliação | | ✔ | ✔ |
@@ -195,6 +198,19 @@ Pontos importantes do modelo:
 - CPF validado e normalizado para 11 dígitos; e-mail, CPF e CNPJ duplicados retornam 409.
 - Senha com no mínimo 6 caracteres. O papel é definido no cadastro; o perfil `Seller` é criado automaticamente para vendedores.
 - A troca de senha exige a senha atual correta.
+
+### Recuperação de senha (VER-120, RF-18)
+Fluxo público em `src/services/password-reset.service.ts`, consumido pelas telas `/esqueci-senha` e `/redefinir-senha` do frontend (VER-121):
+
+1. **`POST /auth/forgot-password { email }`** responde sempre 200 com a mesma mensagem ("Se o e-mail estiver cadastrado, você receberá um link para redefinir a senha."), para não revelar quais e-mails existem. Conta inexistente ou desativada não gera nada.
+2. Para conta ativa, em uma transação, os links abertos do usuário são invalidados (`used_at` preenchido) e um novo token é criado: `crypto.randomBytes(32)` em hexadecimal, gravado só como hash SHA-256 e válido por **30 minutos** (`PASSWORD_RESET_VALIDITY_MINUTES`).
+3. Depois do commit, o e-mail `recuperacao-senha` (`src/emails/templates/password-reset.ts`) sai pela fila do `emailService.dispatch` com o link `APP_URL/redefinir-senha?token=<token>`, o prazo e o aviso para ignorar caso a pessoa não tenha pedido. **Sem `APP_URL`**, nenhum token é criado nem enviado; o erro vai para o log só com o `userId`, e a resposta não muda.
+4. **`POST /auth/reset-password { token, new_password, confirm_password }`** (mesmas regras do `updatePasswordSchema`): o bcrypt (custo 10) é calculado antes, e a transação consome o token com um `UPDATE ... WHERE used_at IS NULL AND expires_at > agora RETURNING user_id`. Assim cada token vale uma única vez, mesmo com pedidos simultâneos. Em seguida grava a senha e invalida os demais links do usuário.
+5. Token inexistente, expirado, já usado ou substituído por um pedido mais novo: 400 com a mesma mensagem ("Link inválido ou expirado. Solicite uma nova recuperação."). Senha curta ou confirmação diferente: 400 do Zod, sem gastar o token. Sucesso: 200, sem login automático.
+
+- **Limites por IP:** `FORGOT_PASSWORD_RATE_LIMIT` (padrão 5 por hora) e `RESET_PASSWORD_RATE_LIMIT` (padrão 10 a cada 15 minutos), com 429 e `Retry-After`. Atrás de proxy, dependem de `TRUST_PROXY`.
+- **Sigilo:** o token, o link e a senha nunca vão para log nem para resposta; o token viaja no corpo do `POST`, nunca na URL da API. As datas de comparação vêm do Node, não do relógio do banco.
+- **Sessões abertas** continuam válidas após a troca, pois não há revogação de JWT (ver *Limitações conhecidas*).
 - **Senha fora das consultas (VER-108):** a coluna `password` tem `select: false` na entidade `User`, então nenhuma consulta ou join devolve o hash por descuido. Só o login (`userRepository.findByEmailWithPassword`) e a troca de senha (`findByIdWithPassword`) pedem a coluna explicitamente.
 
 ### Catálogo
@@ -285,6 +301,7 @@ Enviados pelo SDK do Resend a partir de `src/services/email.service.ts` (VER-83)
 | Evento | Destinatário | Onde dispara |
 |---|---|---|
 | Boas-vindas | Novo usuário | `AuthService.register` |
+| Recuperação de senha (link de uso único, válido por 30 minutos) | Usuário que pediu a recuperação | `PasswordResetService.requestReset` |
 | Confirmação de pedido (itens, valores, pagamento e instruções de entrega ou retirada) | Comprador | `SaleService.checkout` |
 | Novo pedido, só com os itens do produtor e o subtotal dele | Cada produtor do pedido | `SaleService.checkout` |
 | Atualização de status | Comprador | `SaleService.updateSaleStatus`, só quando o status muda, e `SaleService.proposeAdjustment` ("Aguardando sua aprovação") |
@@ -342,7 +359,7 @@ O `HEALTHCHECK` do `Dockerfile` consulta `/ready`, e o `monitoring.yml` faz o me
 
 ## 11. Limitações conhecidas
 
-- **Sem refresh token** e sem revogação de token no logout.
+- **Sem refresh token** e sem revogação de token no logout. Pelo mesmo motivo, redefinir a senha (VER-120) não encerra as sessões já abertas.
 - **Frete por bairro** está modelado, mas sem API.
 - **Upload de imagens (VER-87):** a R2 não confere o conteúdo real dos bytes, só o tipo declarado e assinado. O `image_url` do produto ainda aceita qualquer URL, e arquivos órfãos (envio sem salvar o produto, ou foto trocada) ficam no bucket; uma regra de ciclo de vida fica para depois. O limite por minuto usa `req.ip`, então atrás do Coolify depende de `TRUST_PROXY` definida no ambiente (VER-83).
 - **`cart_items`:** a entidade `CartItem` declara `UNIQUE (cart_id, product_id)`, mas a constraint não existe no banco (a `InitialSchema` não a cria). O `migration:generate` sempre a propõe; ela não entrou na migration da VER-95 por estar fora do escopo.

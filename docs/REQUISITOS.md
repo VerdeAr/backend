@@ -41,6 +41,7 @@ Requisitos do produto, com o estado de cada um. O VerdeAr é um marketplace que 
 | RF-07 | O usuário troca a senha informando a senha atual e confirmando a nova. | B, F | Implementado | VER-38 |
 | RF-08 | O Vendedor define o valor do frete fixo (não negativo; inicia em R$ 0,00). | B, F | Implementado | VER-38 |
 | RF-09 | O endereço é estruturado (CEP, logradouro, número, complemento, bairro, cidade e UF), com autopreenchimento pelo ViaCEP no cadastro, no perfil e no checkout. | B, F | Parcial | VER-63 (backend), VER-64 (frontend) |
+| RF-18 | O usuário que esqueceu a senha solicita a recuperação por e-mail, recebendo link temporário de uso único para cadastrar uma nova senha. | B, F | Parcial (B pronto em VER-120, F em VER-121) | VER-119, VER-120, VER-121 |
 
 ### 2.2 Vitrine e catálogo
 

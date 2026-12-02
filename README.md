@@ -6,7 +6,7 @@ API RESTful do **VerdeAr**, um marketplace que conecta produtores familiares e o
 
 ## Funcionalidades
 
-- **Autenticação e perfis:** cadastro de Cliente ou Vendedor (produtor rural), senhas com bcrypt e sessão via JWT.
+- **Autenticação e perfis:** cadastro de Cliente ou Vendedor (produtor rural), senhas com bcrypt, sessão via JWT e recuperação de senha por e-mail com link de uso único.
 - **Catálogo:** produtos, categorias e unidades de medida; busca pública paginada e CRUD restrito ao vendedor, com controle de estoque e status ativo/inativo (exclusão lógica).
 - **Carrinho persistente:** salvo no banco, com frete fixo configurado por cada vendedor e somado por produtor na modalidade Entrega.
 - **Checkout transacional (ACID):** venda, itens e pagamento em uma transação, com decremento de estoque e estorno no cancelamento.
@@ -83,9 +83,11 @@ Documentação interativa:
 | `CORS_ORIGIN` | Origens permitidas, separadas por vírgula | `http://localhost:5173` |
 | `RESEND_API_KEY` | Chave do Resend para os e-mails transacionais (VER-83). Vazia: nenhum e-mail é enviado e a API segue normal | vazia |
 | `EMAIL_FROM` | Remetente dos e-mails; precisa ser de um domínio verificado no Resend | `VerdeAr <onboarding@resend.dev>` |
-| `APP_URL` | Opcional. Endereço do frontend usado nos botões dos e-mails (ex.: `https://app.seudominio.com`); sem ela, os e-mails saem sem botão | não definida |
+| `APP_URL` | Endereço do frontend usado nos botões dos e-mails e no link de recuperação de senha (ex.: `https://app.seudominio.com`). Sem ela, os e-mails saem sem botão e **o link de recuperação não é enviado**; obrigatória em homologação e produção | não definida |
 | `EMAIL_SEND_INTERVAL_MS` | Opcional. Intervalo mínimo entre e-mails, para respeitar o limite por segundo do Resend | `500` |
 | `REGISTER_RATE_LIMIT` | Opcional. Cadastros por hora por IP em `POST /auth/register` | `10` |
+| `FORGOT_PASSWORD_RATE_LIMIT` | Opcional. Pedidos de link de recuperação por hora por IP em `POST /auth/forgot-password` | `5` |
+| `RESET_PASSWORD_RATE_LIMIT` | Opcional. Tentativas de troca de senha a cada 15 minutos por IP em `POST /auth/reset-password` | `10` |
 | `TRUST_PROXY` | Opcional. Número de proxies reversos à frente da API (ex.: `1` no Coolify), para os limites por IP usarem o IP do visitante | não definida |
 | `R2_ACCOUNT_ID` | ID da conta Cloudflare da R2 (upload de imagens, VER-87) | vazio |
 | `R2_ACCESS_KEY_ID` | Access Key ID do token da R2 | vazio |
@@ -209,7 +211,7 @@ Detalhes de parâmetros e respostas estão no Swagger.
 
 | Prefixo | Recurso | Acesso |
 |---|---|---|
-| `/auth` | Login, registro e sessão (`/auth/me` exige token) | Público / Logado |
+| `/auth` | Login, registro, sessão e recuperação de senha (`/auth/me` exige token) | Público / Logado |
 | `/pessoa` | Dados do usuário, senha e frete fixo | Logado (frete: Vendedor) |
 | `/bairros` | Bairros | Público |
 | `/produtos` | Vitrine: listagem e detalhe | Público |
