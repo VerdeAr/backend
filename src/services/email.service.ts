@@ -21,12 +21,13 @@ function delay(ms: number): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-// Eventos transacionais cobertos pela VER-82, usados para identificar o envio no log
+// Eventos transacionais (VER-82 e recuperação de senha da VER-120), usados para identificar o envio no log
 export type EmailEvent =
 	| "boas-vindas"
 	| "confirmacao-pedido"
 	| "novo-pedido-produtor"
-	| "status-pedido";
+	| "status-pedido"
+	| "recuperacao-senha";
 
 export interface EmailMessage {
 	to: string;

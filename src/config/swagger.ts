@@ -87,7 +87,7 @@ export const swaggerDoc = {
 		},
 		{
 			name: "Autenticação",
-			description: "Cadastro, login, logout e sessão do usuário",
+			description: "Cadastro, login, logout, sessão e recuperação de senha",
 		},
 		{
 			name: "Pessoa e Perfil",
@@ -1989,6 +1989,138 @@ export const swaggerDoc = {
 									},
 									required: ["success", "message"],
 								},
+							},
+						},
+					},
+				},
+			},
+		},
+		"/auth/forgot-password": {
+			post: {
+				tags: ["Autenticação"],
+				summary: "Pedir o link de redefinição de senha",
+				description:
+					"Rota pública (VER-120). Responde sempre 200 com a mesma mensagem, exista a conta ou não, para não revelar quais e-mails estão cadastrados. " +
+					"Para conta existente e ativa, invalida os links anteriores, gera um token de uso único válido por 30 minutos (o banco guarda só o hash SHA-256) " +
+					"e envia por e-mail o link `APP_URL/redefinir-senha?token=<token>`. Sem `APP_URL`, nenhum link é enviado. " +
+					"Limitada a 5 pedidos por hora por IP (`FORGOT_PASSWORD_RATE_LIMIT`).",
+				requestBody: {
+					required: true,
+					content: {
+						"application/json": {
+							schema: {
+								type: "object",
+								properties: {
+									email: {
+										type: "string",
+										format: "email",
+										example: "joao@sitio.com",
+									},
+								},
+								required: ["email"],
+							},
+						},
+					},
+				},
+				responses: {
+					200: {
+						description:
+							"Pedido recebido (mesma resposta para qualquer e-mail)",
+						content: {
+							"application/json": {
+								schema: { $ref: "#/components/schemas/SuccessMessage" },
+								example: {
+									success: true,
+									message:
+										"Se o e-mail estiver cadastrado, você receberá um link para redefinir a senha.",
+								},
+							},
+						},
+					},
+					400: { $ref: "#/components/responses/ValidationError" },
+					429: {
+						description:
+							"Limite de pedidos por IP excedido. O cabeçalho `Retry-After` informa os segundos até liberar.",
+						content: {
+							"application/json": {
+								schema: { $ref: "#/components/schemas/ErrorResponse" },
+							},
+						},
+					},
+				},
+			},
+		},
+		"/auth/reset-password": {
+			post: {
+				tags: ["Autenticação"],
+				summary: "Redefinir a senha com o token do e-mail",
+				description:
+					"Rota pública (VER-120). O token vem do link do e-mail e vai no corpo, nunca na URL da API. " +
+					"Em uma transação, grava a nova senha (bcrypt), marca o token como usado e invalida os outros links do usuário. " +
+					"Cada token vale uma única vez, mesmo com pedidos simultâneos. Não faz login automático, e sessões já abertas continuam válidas até expirar. " +
+					"Limitada a 10 tentativas a cada 15 minutos por IP (`RESET_PASSWORD_RATE_LIMIT`).",
+				requestBody: {
+					required: true,
+					content: {
+						"application/json": {
+							schema: {
+								type: "object",
+								properties: {
+									token: {
+										type: "string",
+										description: "Token recebido no link do e-mail",
+									},
+									new_password: {
+										type: "string",
+										minLength: 6,
+										example: "novaSenha123",
+									},
+									confirm_password: {
+										type: "string",
+										minLength: 6,
+										description: "Precisa ser igual a `new_password`",
+										example: "novaSenha123",
+									},
+								},
+								required: ["token", "new_password", "confirm_password"],
+							},
+						},
+					},
+				},
+				responses: {
+					200: {
+						description: "Senha redefinida",
+						content: {
+							"application/json": {
+								schema: { $ref: "#/components/schemas/SuccessMessage" },
+								example: {
+									success: true,
+									message:
+										"Senha redefinida com sucesso. Faça login com a nova senha.",
+								},
+							},
+						},
+					},
+					400: {
+						description:
+							"Dados inválidos (senha curta ou confirmação diferente) ou link inválido, expirado ou já usado",
+						content: {
+							"application/json": {
+								schema: { $ref: "#/components/schemas/ErrorResponse" },
+								example: {
+									success: false,
+									message:
+										"Link inválido ou expirado. Solicite uma nova recuperação.",
+								},
+							},
+						},
+					},
+					429: {
+						description:
+							"Limite de tentativas por IP excedido. O cabeçalho `Retry-After` informa os segundos até liberar.",
+						content: {
+							"application/json": {
+								schema: { $ref: "#/components/schemas/ErrorResponse" },
 							},
 						},
 					},

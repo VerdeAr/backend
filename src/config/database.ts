@@ -9,6 +9,7 @@ import { Chat } from "@/entities/Chat.js";
 import { MeasurementUnit } from "@/entities/MeasurementUnit.js";
 import { Message } from "@/entities/Message.js";
 import { Neighborhood } from "@/entities/Neighborhood.js";
+import { PasswordResetToken } from "@/entities/PasswordResetToken.js";
 import { Payment } from "@/entities/Payment.js";
 import { PaymentMethod } from "@/entities/PaymentMethod.js";
 import { Product } from "@/entities/Product.js";
@@ -25,6 +26,7 @@ import { InitialSchema1790124561841 } from "@/migrations/1790124561841-InitialSc
 import { AddStructuredAddressToUsers1790124600000 } from "@/migrations/1790124600000-AddStructuredAddressToUsers.js";
 import { SaleAdjustmentsAndStatusHistory1793827055534 } from "@/migrations/1793827055534-SaleAdjustmentsAndStatusHistory.js";
 import { AddDynamicShippingFields1794441600000 } from "@/migrations/1794441600000-AddDynamicShippingFields.js";
+import { CreatePasswordResetTokens1796083200000 } from "@/migrations/1796083200000-CreatePasswordResetTokens.js";
 
 const { DB_HOST, DB_PORT, DB_USER, DB_PASS, DB_NAME } = process.env;
 
@@ -45,6 +47,7 @@ export const AppDataSource = new DataSource({
 		MeasurementUnit,
 		Message,
 		Neighborhood,
+		PasswordResetToken,
 		Payment,
 		PaymentMethod,
 		Product,
@@ -63,6 +66,7 @@ export const AppDataSource = new DataSource({
 		AddStructuredAddressToUsers1790124600000,
 		SaleAdjustmentsAndStatusHistory1793827055534,
 		AddDynamicShippingFields1794441600000,
+		CreatePasswordResetTokens1796083200000,
 	],
 	subscribers: [],
 });

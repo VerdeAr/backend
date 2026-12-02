@@ -5,6 +5,7 @@ export * from "./chat.repository";
 export * from "./measurement-unit.repository";
 export * from "./message.repository";
 export * from "./neighborhood.repository";
+export * from "./password-reset-token.repository";
 export * from "./product.repository";
 export * from "./review.repository";
 export * from "./sale.repository";
