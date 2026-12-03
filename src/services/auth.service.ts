@@ -2,10 +2,16 @@ import process from "node:process";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import { AppDataSource } from "@/config/database";
+import { welcomeEmail } from "@/emails/templates/welcome";
 import { Seller } from "@/entities/Seller";
 import { AppError } from "@/errors/AppError";
 import { userRepository } from "@/repositories/user.repository";
+import {
+	composeLegacyAddress,
+	extractStructuredAddress,
+} from "@/schemas/address.schema";
 import type { LoginInput, RegisterInput } from "@/schemas/auth.schema";
+import { emailService } from "@/services/email.service";
 
 export class AuthService {
 	async register(data: RegisterInput) {
@@ -30,6 +36,10 @@ export class AuthService {
 		}
 
 		const hashedPassword = await bcrypt.hash(data.password, 10);
+		const structured = extractStructuredAddress(
+			data as Record<string, unknown>,
+		);
+
 		const user = userRepository.create({
 			name: data.name,
 			email: data.email,
@@ -37,7 +47,16 @@ export class AuthService {
 			cpf: data.cpf,
 			role: data.role,
 			phone: data.phone || null,
-			address: data.address || null,
+			// O texto legado é derivado do endereço estruturado; o `address` enviado
+			// sozinho (formato antigo) só é usado quando não há campos estruturados.
+			address: composeLegacyAddress(structured) ?? (data.address || null),
+			zip_code: structured.zip_code ?? null,
+			street: structured.street ?? null,
+			number: structured.number ?? null,
+			complement: structured.complement ?? null,
+			neighborhood_name: structured.neighborhood_name ?? null,
+			city: structured.city ?? null,
+			state: structured.state ?? null,
 			neighborhood_id: data.neighborhood_id || null,
 			fixed_shipping_rate: data.role === "VENDEDOR" ? 0.0 : null,
 		});
@@ -65,6 +84,14 @@ export class AuthService {
 			expiresIn: "7d",
 		});
 
+		// Boas-vindas (RF-44) só depois de o cadastro estar gravado; falhas no envio
+		// ficam no log e não afetam a resposta do cadastro
+		emailService.dispatch(
+			"boas-vindas",
+			{ to: user.email, ...welcomeEmail({ name: user.name, role: user.role }) },
+			{ userId: user.id },
+		);
+
 		return {
 			token,
 			user: userWithoutPassword,
@@ -72,10 +99,7 @@ export class AuthService {
 	}
 
 	async login(data: LoginInput) {
-		const user = await userRepository.findOne({
-			where: { email: data.email },
-			relations: { neighborhood: true, seller: true },
-		});
+		const user = await userRepository.findByEmailWithPassword(data.email);
 
 		if (!user) {
 			throw new AppError("Credenciais inválidas.", 401);

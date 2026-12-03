@@ -1,5 +1,10 @@
 import type { NextFunction, Request, Response } from "express";
 import { AuthService } from "@/services/auth.service";
+import {
+	FORGOT_PASSWORD_MESSAGE,
+	PASSWORD_RESET_SUCCESS_MESSAGE,
+	passwordResetService,
+} from "@/services/password-reset.service";
 
 const authService = new AuthService();
 
@@ -17,9 +22,10 @@ function setAuthCookie(res: Response, token: string) {
 export class AuthController {
 	async register(req: Request, res: Response, next: NextFunction) {
 		try {
-			const result = await authService.register(req.body);
-			setAuthCookie(res, result.token);
-			return res.status(201).json(result);
+			const { token, user } = await authService.register(req.body);
+			setAuthCookie(res, token);
+			// O JWT fica só no cookie HttpOnly; nunca vai no corpo (VER-110)
+			return res.status(201).json({ user });
 		} catch (error) {
 			next(error);
 		}
@@ -27,9 +33,10 @@ export class AuthController {
 
 	async login(req: Request, res: Response, next: NextFunction) {
 		try {
-			const result = await authService.login(req.body);
-			setAuthCookie(res, result.token);
-			return res.status(200).json(result);
+			const { token, user } = await authService.login(req.body);
+			setAuthCookie(res, token);
+			// O JWT fica só no cookie HttpOnly; nunca vai no corpo (VER-110)
+			return res.status(200).json({ user });
 		} catch (error) {
 			next(error);
 		}
@@ -50,6 +57,38 @@ export class AuthController {
 			return res.status(200).json({
 				success: true,
 				message: "Logout realizado com sucesso.",
+			});
+		} catch (error) {
+			next(error);
+		}
+	}
+
+	/**
+	 * POST /auth/forgot-password (VER-120)
+	 * Sempre 200 com a mesma mensagem, exista a conta ou não. O corpo já vem validado pelo Zod.
+	 */
+	async forgotPassword(req: Request, res: Response, next: NextFunction) {
+		try {
+			await passwordResetService.requestReset(req.body);
+			return res.status(200).json({
+				success: true,
+				message: FORGOT_PASSWORD_MESSAGE,
+			});
+		} catch (error) {
+			next(error);
+		}
+	}
+
+	/**
+	 * POST /auth/reset-password (VER-120)
+	 * Troca a senha com o token do e-mail. Não faz login automático.
+	 */
+	async resetPassword(req: Request, res: Response, next: NextFunction) {
+		try {
+			await passwordResetService.resetPassword(req.body);
+			return res.status(200).json({
+				success: true,
+				message: PASSWORD_RESET_SUCCESS_MESSAGE,
 			});
 		} catch (error) {
 			next(error);

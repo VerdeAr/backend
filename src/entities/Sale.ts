@@ -11,7 +11,9 @@ import {
 import { DeliveryType, SaleStatus } from "./enums";
 import type { Payment } from "./Payment";
 import type { Review } from "./Review";
+import type { SaleAdjustment } from "./SaleAdjustment";
 import type { SaleProduct } from "./SaleProduct";
+import type { SaleStatusHistory } from "./SaleStatusHistory";
 import { User } from "./User";
 
 @Entity("sales")
@@ -36,6 +38,14 @@ export class Sale {
 	@Column({ type: "decimal", precision: 10, scale: 2 })
 	total_amount!: number;
 
+	// Frete gravado no checkout (VER-91): não muda depois de criado o pedido
+	@Column({ type: "decimal", precision: 10, scale: 2, default: 0 })
+	shipping_amount!: number;
+
+	// Soma das distâncias de condução dos vendedores com frete por km (nulo = sem distância)
+	@Column({ type: "decimal", precision: 10, scale: 2, nullable: true })
+	shipping_distance_km!: number | null;
+
 	@Column({
 		type: "enum",
 		enum: SaleStatus,
@@ -51,6 +61,12 @@ export class Sale {
 
 	@OneToMany("Review", "sale")
 	reviews!: Review[];
+
+	@OneToMany("SaleAdjustment", "sale")
+	adjustments!: SaleAdjustment[];
+
+	@OneToMany("SaleStatusHistory", "sale")
+	status_history!: SaleStatusHistory[];
 
 	@CreateDateColumn()
 	created_at!: Date;

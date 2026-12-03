@@ -6,12 +6,14 @@ API RESTful do **VerdeAr**, um marketplace que conecta produtores familiares e o
 
 ## Funcionalidades
 
-- **Autenticação e perfis:** cadastro de Cliente ou Vendedor (produtor rural), senhas com bcrypt e sessão via JWT.
+- **Autenticação e perfis:** cadastro de Cliente ou Vendedor (produtor rural), senhas com bcrypt, sessão via JWT e recuperação de senha por e-mail com link de uso único.
 - **Catálogo:** produtos, categorias e unidades de medida; busca pública paginada e CRUD restrito ao vendedor, com controle de estoque e status ativo/inativo (exclusão lógica).
 - **Carrinho persistente:** salvo no banco, com frete fixo configurado por cada vendedor e somado por produtor na modalidade Entrega.
 - **Checkout transacional (ACID):** venda, itens e pagamento em uma transação, com decremento de estoque e estorno no cancelamento.
-- **Pedidos do vendedor:** cada vendedor vê e gerencia apenas os pedidos que contêm seus produtos.
+- **Pedidos do vendedor:** cada vendedor vê e gerencia apenas os pedidos que contêm seus produtos, com página de detalhe, linha do tempo de status e o fluxo Recebido → Em Preparação → A Caminho → Concluído.
+- **Ajuste com consentimento:** o vendedor propõe ajuste de quantidade ou pesagem e o cliente aceita ou recusa; não há alteração unilateral.
 - **Avaliações:** nota de 1 a 5 e comentário opcional, apenas para pedidos finalizados.
+- **Perfil público do produtor:** fazenda, tempo na plataforma, localização geral, reputação, total de vendas e produtos ativos, sem dados pessoais.
 - **Documentação OpenAPI/Swagger** de todos os endpoints.
 
 ## Stack
@@ -30,6 +32,7 @@ API RESTful do **VerdeAr**, um marketplace que conecta produtores familiares e o
 | Testes | Vitest + Supertest, com PostgreSQL de testes em contêiner |
 | Git hooks | Husky + Commitlint (Conventional Commits) |
 | Container | Docker multi-stage (Node Alpine) |
+| CI/CD | GitHub Actions, imagem no GHCR e Dependabot |
 
 ## Pré-requisitos
 
@@ -41,7 +44,7 @@ API RESTful do **VerdeAr**, um marketplace que conecta produtores familiares e o
 | Ambiente | Branch | API | Documentação (Swagger) | Saúde |
 |---|---|---|---|---|
 | **Homologação** | `main` | https://api-verdear-dev.pedmesa.com.br | [/docs](https://api-verdear-dev.pedmesa.com.br/docs) | [/ready](https://api-verdear-dev.pedmesa.com.br/ready) |
-| **Produção** | `prod` | _a definir_ | _a definir_ | _a definir_ |
+| **Produção** | `prod` | https://api-verdear.pedmesa.com.br | [/docs](https://api-verdear.pedmesa.com.br/docs) | [/ready](https://api-verdear.pedmesa.com.br/ready) |
 
 O GitHub também lista os ambientes em **Deployments**, na lateral da página do repositório, com o endereço e a data do último deploy. Como o pipeline publica e implanta cada ambiente, veja [docs/CICD.md](docs/CICD.md).
 
@@ -79,8 +82,23 @@ Documentação interativa:
 | `DB_NAME` | Nome do banco | `verdear` |
 | `JWT_SECRET` | Segredo de assinatura dos tokens | `default_secret` |
 | `CORS_ORIGIN` | Origens permitidas, separadas por vírgula | `http://localhost:5173` |
+| `RESEND_API_KEY` | Chave do Resend para os e-mails transacionais (VER-83). Vazia: nenhum e-mail é enviado e a API segue normal | vazia |
+| `EMAIL_FROM` | Remetente dos e-mails; precisa ser de um domínio verificado no Resend | `VerdeAr <onboarding@resend.dev>` |
+| `APP_URL` | Endereço do frontend usado nos botões dos e-mails e no link de recuperação de senha (ex.: `https://app.seudominio.com`). Sem ela, os e-mails saem sem botão e **o link de recuperação não é enviado**; obrigatória em homologação e produção | não definida |
+| `EMAIL_SEND_INTERVAL_MS` | Opcional. Intervalo mínimo entre e-mails, para respeitar o limite por segundo do Resend | `500` |
+| `REGISTER_RATE_LIMIT` | Opcional. Cadastros por hora por IP em `POST /auth/register` | `10` |
+| `FORGOT_PASSWORD_RATE_LIMIT` | Opcional. Pedidos de link de recuperação por hora por IP em `POST /auth/forgot-password` | `5` |
+| `RESET_PASSWORD_RATE_LIMIT` | Opcional. Tentativas de troca de senha a cada 15 minutos por IP em `POST /auth/reset-password` | `10` |
+| `TRUST_PROXY` | Opcional. Número de proxies reversos à frente da API (ex.: `1` no Coolify), para os limites por IP usarem o IP do visitante | não definida |
+| `R2_ACCOUNT_ID` | ID da conta Cloudflare da R2 (upload de imagens, VER-87) | vazio |
+| `R2_ACCESS_KEY_ID` | Access Key ID do token da R2 | vazio |
+| `R2_SECRET_ACCESS_KEY` | Secret Access Key do token da R2 (nunca versionar) | vazio |
+| `R2_BUCKET` | Nome do bucket de imagens | vazio |
+| `R2_PUBLIC_URL` | URL pública do bucket, sem barra no final | vazio |
+| `UPLOAD_RATE_LIMIT` | Opcional: pedidos de URL de upload por minuto por IP | `30` |
 
 > Nunca comite o `.env`. Troque `JWT_SECRET` em qualquer ambiente que não seja local.
+> Sem as variáveis `R2_*`, só o `POST /upload/presigned-url` fica indisponível (503); o resto da API funciona.
 
 ### Seed
 
@@ -147,7 +165,19 @@ docker build -t verdear-backend .
 docker run -p 3000:3000 --env-file .env verdear-backend
 ```
 
-O `entrypoint.sh` executa as migrations automaticamente antes de iniciar o servidor. O `DB_HOST` precisa ser alcançável de dentro do container.
+O `entrypoint.sh` executa as migrations automaticamente antes de iniciar o servidor. O `DB_HOST` precisa ser alcançável de dentro do container. A imagem tem um `HEALTHCHECK` que consulta `/ready`.
+
+## CI/CD
+
+Os workflows ficam em `.github/workflows/`:
+
+| Workflow | O que faz |
+|---|---|
+| `ci.yml` | Em todo Pull Request para `main` ou `prod`: **Qualidade** (`npm run check` e `npm run build`), **Testes** (integração com PostgreSQL) e **Commits** (Commitlint do PR) |
+| `deploy.yml` | Push na `main` (homologação) ou na `prod` (produção): roda o CI, publica a imagem no GHCR, implanta (`webhook` ou `ssh`) e confere `/ready` |
+| `monitoring.yml` | A cada 15 minutos, consulta `/ready` de cada ambiente |
+
+O Dependabot abre PRs de atualização de npm, GitHub Actions e Docker. A configuração dos Environments, as variáveis, o rollback e os problemas comuns estão em [docs/CICD.md](docs/CICD.md).
 
 ## Estrutura do projeto
 
@@ -182,19 +212,23 @@ Detalhes de parâmetros e respostas estão no Swagger.
 
 | Prefixo | Recurso | Acesso |
 |---|---|---|
-| `/auth` | Login, registro e sessão (`/auth/me` exige token) | Público / Logado |
+| `/auth` | Login, registro, sessão e recuperação de senha (`/auth/me` exige token) | Público / Logado |
 | `/pessoa` | Dados do usuário, senha e frete fixo | Logado (frete: Vendedor) |
 | `/bairros` | Bairros | Público |
 | `/produtos` | Vitrine: listagem e detalhe | Público |
 | `/categorias` | Categorias | Público |
 | `/unidades-medida` | Unidades de medida | Público |
+| `/vendedores/:id` | Perfil público do produtor (o `id` é o `sellers.id`) | Público |
 | `/vendedor/produtos` | Catálogo do vendedor (CRUD) | Vendedor |
-| `/vendedor/pedidos` | Pedidos do vendedor | Vendedor |
+| `/vendedor/pedidos` | Pedidos do vendedor: lista, detalhe, mudança de status e proposta de ajuste | Vendedor |
 | `/carrinho` | Carrinho persistente | Logado |
-| `/vendas` | Checkout e histórico de compras | Logado (alterar status: Vendedor) |
+| `/vendas` | Checkout, histórico de compras e resposta ao ajuste | Logado (alterar status: Vendedor) |
 | `/avaliacoes` | Avaliações de pedidos | Logado |
+| `/chats` | Conversas e mensagens (o tempo real usa Socket.io) | Logado |
+| `/health` | Liveness: confirma que o processo responde, sem consultar o banco | Público |
+| `/ready` | Readiness: confere o banco (200 com banco no ar, 503 sem banco) | Público |
 
-Rotas autenticadas esperam `Authorization: Bearer <token>`.
+Rotas autenticadas leem o token do cookie `token` (HTTP-Only); o cabeçalho `Authorization: Bearer <token>` continua aceito para clientes de API.
 
 ## Regras de negócio principais
 
@@ -204,7 +238,8 @@ As regras completas (RN-01 a RN-53) estão no Notion, na página *Regras de Neg�
 - Apenas vendedores gerenciam produtos, frete fixo e pedidos, e somente os próprios.
 - Estoque nunca é negativo; produtos inativos não aparecem na vitrine nem entram no carrinho.
 - O preço é gravado no momento da compra; frete só é cobrado na modalidade **Entrega** (em **Retirada** é R$ 0,00).
-- Pedidos nascem como `ABERTA` e só o vendedor os leva a `FINALIZADA` ou `CANCELADA` (estados terminais).
+- Pedidos nascem como `ABERTA` e só o vendedor os avança: `EM_PREPARACAO`, `A_CAMINHO` (só na Entrega) e `FINALIZADA`, ou `CANCELADA`. `FINALIZADA` e `CANCELADA` são terminais, e cancelar devolve o estoque.
+- O vendedor pode propor ajuste de quantidade ou pesagem em pedidos `ABERTA` ou `EM_PREPARACAO`. O pedido fica `AGUARDANDO_APROVACAO_CLIENTE` até o cliente responder: aceitar aplica os novos valores e volta ao status anterior; recusar cancela o pedido.
 - Só pedidos finalizados podem ser avaliados, uma vez, com nota de 1 a 5.
 
 ## Fluxo de contribuição
@@ -215,7 +250,7 @@ As regras completas (RN-01 a RN-53) estão no Notion, na página *Regras de Neg�
   feat(modulo): [VER-105] descricao concisa da alteracao
   ```
   Redigidos em português, no imperativo, com no máximo 100 caracteres. Prefixos: `feat`, `fix`, `refactor`, `chore`, `docs`, `test`.
-- **Pull Request:** revisado por pares (responsáveis no `CODEOWNERS`) e com `npm run check` passando.
+- **Pull Request:** revisado por pares (responsáveis no `CODEOWNERS`) e com o CI verde (Qualidade, Testes e Commits). Rode `npm run check` e `npm test` localmente antes de abrir o PR.
 - **Segurança:** nunca comite tokens, senhas ou URLs fixas; use o `.env`.
 - **Definition of Done:** critérios de aceite do Jira atendidos, commits no padrão, sem credenciais expostas, testes validados pelo QA com evidências, subtarefas concluídas e PR aprovado.
 
@@ -225,3 +260,4 @@ As regras completas (RN-01 a RN-53) estão no Notion, na página *Regras de Neg�
 - [docs/REQUISITOS.md](docs/REQUISITOS.md) — requisitos funcionais e não funcionais, com o estado de cada um
 - [docs/ANDAMENTO.md](docs/ANDAMENTO.md) — o que já foi entregue, o que está em andamento e o que está planejado
 - [docs/GITFLOW.md](docs/GITFLOW.md) — fluxo de versionamento
+- [docs/CICD.md](docs/CICD.md) — pipelines de CI, deploy e monitoramento, e como configurar o GitHub

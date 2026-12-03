@@ -1,3 +1,15 @@
+import { SaleStatus } from "@/entities/enums";
+
+// Status possíveis de uma venda (sales_status_enum)
+const SALE_STATUSES = Object.values(SaleStatus);
+
+// Máquina de estados do pedido para o vendedor (ver services/sale-status.ts)
+const SALE_TRANSITIONS_DESCRIPTION =
+	"Fluxo: ABERTA → EM_PREPARACAO → A_CAMINHO (só Entrega) → FINALIZADA; na Retirada, EM_PREPARACAO → FINALIZADA. " +
+	"ABERTA → FINALIZADA continua permitido. CANCELADA a partir de ABERTA, EM_PREPARACAO ou AGUARDANDO_APROVACAO_CLIENTE; " +
+	"ao cancelar, o estoque dos itens é devolvido uma única vez. Um pedido em AGUARDANDO_APROVACAO_CLIENTE só pode ser cancelado, " +
+	"e esse status só é alcançado pela proposta de ajuste. FINALIZADA e CANCELADA são finais.";
+
 // Parâmetro de caminho "id" (UUID) reutilizado pelas rotas com recurso identificado
 const idPathParameter = {
 	name: "id",
@@ -75,7 +87,7 @@ export const swaggerDoc = {
 		},
 		{
 			name: "Autenticação",
-			description: "Cadastro, login, logout e sessão do usuário",
+			description: "Cadastro, login, logout, sessão e recuperação de senha",
 		},
 		{
 			name: "Pessoa e Perfil",
@@ -85,6 +97,11 @@ export const swaggerDoc = {
 		{
 			name: "Produtos (Público)",
 			description: "Vitrine pública: listagem com filtros e detalhe do produto",
+		},
+		{
+			name: "Vendedores (Público)",
+			description:
+				"Perfil público do produtor: fazenda, localização geral, reputação e produtos (VER-71)",
 		},
 		{ name: "Categorias", description: "Categorias de produtos" },
 		{
@@ -118,6 +135,16 @@ export const swaggerDoc = {
 			name: "Chat",
 			description:
 				"Conversas entre cliente e vendedor: histórico, mensagens, leitura e encerramento (o envio em tempo real usa Socket.io)",
+		},
+		{
+			name: "Frete",
+			description:
+				"Frete por quilômetro com a distância de condução do OpenRouteService (VER-91)",
+		},
+		{
+			name: "Upload de Imagens",
+			description:
+				"URL assinada para o navegador enviar a foto do produto direto à Cloudflare R2 (VER-87)",
 		},
 	],
 	components: {
@@ -175,6 +202,20 @@ export const swaggerDoc = {
 				content: {
 					"application/json": {
 						schema: { $ref: "#/components/schemas/ErrorResponse" },
+					},
+				},
+			},
+			ServiceUnavailable: {
+				description:
+					"Serviço de rotas (OpenRouteService) indisponível, lento, sem cota ou mal configurado. A mensagem é amigável e não expõe detalhes internos.",
+				content: {
+					"application/json": {
+						schema: { $ref: "#/components/schemas/ErrorResponse" },
+						example: {
+							success: false,
+							message:
+								"O cálculo de frete está indisponível no momento. Tente novamente em instantes ou escolha a Retirada.",
+						},
 					},
 				},
 			},
@@ -253,10 +294,155 @@ export const swaggerDoc = {
 						nullable: true,
 						example: "Sítio Primavera",
 					},
+					latitude: {
+						type: "string",
+						nullable: true,
+						description:
+							"Origem do frete por km (decimal como texto). Nula = usa a taxa fixa",
+						example: "-23.1812345",
+					},
+					longitude: {
+						type: "string",
+						nullable: true,
+						example: "-50.6467890",
+					},
+					shipping_base_fee: {
+						type: "string",
+						description: "Taxa base do frete por km (decimal como texto)",
+						example: "5.00",
+					},
+					shipping_price_per_km: {
+						type: "string",
+						description: "Preço por km rodado (decimal como texto)",
+						example: "2.00",
+					},
+					max_delivery_radius_km: {
+						type: "string",
+						nullable: true,
+						description: "Raio máximo de entrega. Nulo = sem limite",
+						example: "20.00",
+					},
 					created_at: { type: "string", format: "date-time" },
 					updated_at: { type: "string", format: "date-time" },
 				},
 				required: ["id", "user_id"],
+			},
+			Coordinates: {
+				type: "object",
+				properties: {
+					latitude: {
+						type: "number",
+						minimum: -90,
+						maximum: 90,
+						example: -23.1812,
+					},
+					longitude: {
+						type: "number",
+						minimum: -180,
+						maximum: 180,
+						example: -50.6468,
+					},
+				},
+				required: ["latitude", "longitude"],
+			},
+			RouteLineString: {
+				type: "object",
+				description: "Geometria GeoJSON da rota; pares [longitude, latitude]",
+				properties: {
+					type: { type: "string", enum: ["LineString"] },
+					coordinates: {
+						type: "array",
+						items: {
+							type: "array",
+							items: { type: "number" },
+							minItems: 2,
+							maxItems: 2,
+						},
+						example: [
+							[-50.6, -23.1],
+							[-50.65, -23.18],
+						],
+					},
+				},
+				required: ["type", "coordinates"],
+			},
+			SellerShippingQuote: {
+				type: "object",
+				description: "Frete de um produtor até o endereço do cliente",
+				properties: {
+					seller_id: { type: "string", format: "uuid" },
+					farm_name: { type: "string", nullable: true },
+					pricing_mode: {
+						type: "string",
+						enum: ["POR_KM", "TAXA_FIXA"],
+						description:
+							"POR_KM: taxa base + km × preço/km. TAXA_FIXA: produtor sem origem configurada",
+					},
+					shipping_cost: { type: "number", example: 15 },
+					distance_km: { type: "number", nullable: true, example: 5 },
+					duration_min: { type: "number", nullable: true, example: 10 },
+					within_radius: { type: "boolean", example: true },
+					max_delivery_radius_km: {
+						type: "number",
+						nullable: true,
+						example: 20,
+					},
+					origin: {
+						nullable: true,
+						allOf: [{ $ref: "#/components/schemas/Coordinates" }],
+					},
+					route: {
+						nullable: true,
+						allOf: [{ $ref: "#/components/schemas/RouteLineString" }],
+					},
+				},
+				required: [
+					"seller_id",
+					"pricing_mode",
+					"shipping_cost",
+					"within_radius",
+				],
+			},
+			CalculateRouteResponse: {
+				type: "object",
+				properties: {
+					seller_id: { type: "string", format: "uuid" },
+					pricing_mode: { type: "string", enum: ["POR_KM", "TAXA_FIXA"] },
+					distance_km: { type: "number", nullable: true, example: 5 },
+					duration_min: { type: "number", nullable: true, example: 10 },
+					shipping_cost: { type: "number", example: 15 },
+					within_radius: { type: "boolean", example: true },
+					max_delivery_radius_km: {
+						type: "number",
+						nullable: true,
+						example: 20,
+					},
+					origin: {
+						nullable: true,
+						allOf: [{ $ref: "#/components/schemas/Coordinates" }],
+					},
+					destination: {
+						nullable: true,
+						allOf: [{ $ref: "#/components/schemas/Coordinates" }],
+					},
+					route: {
+						type: "object",
+						nullable: true,
+						description:
+							"Feature GeoJSON com a rota, pronta para o Leaflet (nula na TAXA_FIXA)",
+						properties: {
+							type: { type: "string", enum: ["Feature"] },
+							properties: { type: "object" },
+							geometry: { $ref: "#/components/schemas/RouteLineString" },
+						},
+					},
+				},
+				required: [
+					"seller_id",
+					"pricing_mode",
+					"shipping_cost",
+					"within_radius",
+				],
 			},
 			UserResponse: {
 				type: "object",
@@ -293,6 +479,43 @@ export const swaggerDoc = {
 						type: "string",
 						nullable: true,
 						example: "Rua das Flores, 120",
+					},
+					zip_code: {
+						type: "string",
+						nullable: true,
+						description: "CEP com 8 dígitos numéricos",
+						example: "86300000",
+					},
+					street: {
+						type: "string",
+						nullable: true,
+						example: "Rua das Flores",
+					},
+					number: {
+						type: "string",
+						nullable: true,
+						example: "120",
+					},
+					complement: {
+						type: "string",
+						nullable: true,
+						example: "Apto 101",
+					},
+					neighborhood_name: {
+						type: "string",
+						nullable: true,
+						example: "Centro",
+					},
+					city: {
+						type: "string",
+						nullable: true,
+						example: "Cornélio Procópio",
+					},
+					state: {
+						type: "string",
+						nullable: true,
+						description: "Sigla da UF (2 caracteres maiúsculos)",
+						example: "PR",
 					},
 					neighborhood_id: {
 						type: "string",
@@ -459,16 +682,116 @@ export const swaggerDoc = {
 					},
 				],
 			},
+			SellerPublicProduct: {
+				description:
+					"Produto ativo e com estoque do perfil público, com as métricas de avaliação e sem os dados do produtor",
+				allOf: [
+					{ $ref: "#/components/schemas/Product" },
+					{
+						type: "object",
+						properties: {
+							average_rating: {
+								type: "number",
+								description:
+									"Média das notas (1 casa decimal); 0 quando não há avaliações",
+								example: 4.5,
+							},
+							review_count: { type: "integer", example: 12 },
+						},
+						required: ["average_rating", "review_count"],
+					},
+				],
+			},
+			SellerPublicProfile: {
+				type: "object",
+				description:
+					"Perfil público do produtor. Nunca traz e-mail, CPF, telefone, CNPJ, endereço completo nem senha.",
+				properties: {
+					id: {
+						type: "string",
+						format: "uuid",
+						description: "ID do vendedor (`sellers.id`)",
+					},
+					name: { type: "string", example: "Maria da Silva" },
+					farm_name: {
+						type: "string",
+						nullable: true,
+						example: "Sítio Boa Terra",
+					},
+					description: {
+						type: "string",
+						nullable: true,
+						example: "Hortaliças orgânicas cultivadas pela família desde 1998.",
+					},
+					member_since: {
+						type: "string",
+						format: "date-time",
+						description: "Data de cadastro do vendedor na plataforma",
+					},
+					location: {
+						type: "object",
+						description: "Localização geral (sem o endereço completo)",
+						properties: {
+							neighborhood: {
+								type: "string",
+								nullable: true,
+								example: "Centro",
+							},
+							city: {
+								type: "string",
+								nullable: true,
+								example: "Cornélio Procópio",
+							},
+							state: { type: "string", nullable: true, example: "PR" },
+						},
+						required: ["neighborhood", "city", "state"],
+					},
+					rating: {
+						type: "object",
+						description:
+							"Avaliações das vendas que contêm produtos do vendedor",
+						properties: {
+							average: {
+								type: "number",
+								description:
+									"Média das notas de 1 a 5 (1 casa decimal); 0 quando não há avaliações",
+								example: 4.7,
+							},
+							count: { type: "integer", example: 23 },
+						},
+						required: ["average", "count"],
+					},
+					total_sales: {
+						type: "integer",
+						description:
+							"Quantidade de vendas FINALIZADA com algum produto do vendedor",
+						example: 41,
+					},
+					products: {
+						type: "array",
+						items: { $ref: "#/components/schemas/SellerPublicProduct" },
+					},
+				},
+				required: [
+					"id",
+					"name",
+					"farm_name",
+					"description",
+					"member_since",
+					"location",
+					"rating",
+					"total_sales",
+					"products",
+				],
+			},
 			AuthResponse: {
 				type: "object",
+				description:
+					"Usuário autenticado. O JWT não vem no corpo: fica só no cookie HttpOnly `token` (VER-110).",
 				properties: {
-					token: {
-						type: "string",
-						description: "JWT, também gravado no cookie `token`",
-					},
 					user: { $ref: "#/components/schemas/UserResponse" },
 				},
-				required: ["token", "user"],
+				required: ["user"],
 			},
 			SuccessMessage: {
 				type: "object",
@@ -573,7 +896,8 @@ export const swaggerDoc = {
 			Cart: {
 				type: "object",
 				description:
-					"Carrinho persistente do usuário, com os totais já calculados. O frete soma a taxa fixa de cada produtor presente e só existe na modalidade ENTREGA.",
+					"Carrinho persistente do usuário, com os totais já calculados. O frete soma o frete de cada produtor presente (por km ou taxa fixa de reserva) e só existe na modalidade ENTREGA. " +
+					"Se o frete não puder ser calculado, o carrinho abre normalmente com `shipping` 0, `shipping_status` diferente de OK e a mensagem em `shipping_message`.",
 				properties: {
 					id: { type: "string", format: "uuid" },
 					user_id: { type: "string", format: "uuid" },
@@ -596,6 +920,23 @@ export const swaggerDoc = {
 					},
 					subtotal: { type: "number", example: 27 },
 					shipping: { type: "number", example: 12.5 },
+					shipping_status: {
+						type: "string",
+						nullable: true,
+						enum: ["OK", "FORA_DO_RAIO", "SEM_ENDERECO", "INDISPONIVEL", null],
+						description:
+							"Situação do frete; nula fora da ENTREGA ou com o carrinho vazio",
+						example: "OK",
+					},
+					shipping_message: {
+						type: "string",
+						nullable: true,
+						description: "Mensagem para o cliente quando o frete não é OK",
+					},
+					shipping_details: {
+						type: "array",
+						items: { $ref: "#/components/schemas/SellerShippingQuote" },
+					},
 					total: { type: "number", example: 39.5 },
 					total_items: {
 						type: "number",
@@ -702,13 +1043,25 @@ export const swaggerDoc = {
 					},
 					status: {
 						type: "string",
-						enum: ["ABERTA", "FINALIZADA", "CANCELADA"],
+						enum: SALE_STATUSES,
 						example: "ABERTA",
 					},
 					total_amount: {
 						type: "string",
 						description: "Subtotal + frete, serializado como texto",
 						example: "39.50",
+					},
+					shipping_amount: {
+						type: "string",
+						description: "Frete gravado no pedido, serializado como texto",
+						example: "12.50",
+					},
+					shipping_distance_km: {
+						type: "string",
+						nullable: true,
+						description:
+							"Soma das distâncias de condução dos produtores com frete por km",
+						example: "5.00",
 					},
 					items: {
 						type: "array",
@@ -778,11 +1131,23 @@ export const swaggerDoc = {
 					delivery_type: { type: "string", enum: ["ENTREGA", "RETIRADA"] },
 					status: {
 						type: "string",
-						enum: ["ABERTA", "FINALIZADA", "CANCELADA"],
+						enum: SALE_STATUSES,
 					},
 					total_amount: { type: "number", example: 39.5 },
+					shipping_amount: {
+						type: "number",
+						description: "Frete gravado no checkout (pedidos antigos: 0)",
+						example: 12.5,
+					},
+					shipping_distance_km: { type: "number", nullable: true, example: 5 },
 					created_at: { type: "string", format: "date-time" },
 					updated_at: { type: "string", format: "date-time" },
+					pending_adjustment: {
+						allOf: [{ $ref: "#/components/schemas/SaleAdjustment" }],
+						nullable: true,
+						description:
+							"Proposta de ajuste do vendedor aguardando a resposta do cliente (status AGUARDANDO_APROVACAO_CLIENTE); null quando não há",
+					},
 					payments: {
 						type: "array",
 						items: {
@@ -811,6 +1176,7 @@ export const swaggerDoc = {
 					"total_amount",
 					"payments",
 					"items",
+					"pending_adjustment",
 				],
 			},
 			SellerOrder: {
@@ -821,7 +1187,7 @@ export const swaggerDoc = {
 					id: { type: "string", format: "uuid" },
 					status: {
 						type: "string",
-						enum: ["ABERTA", "FINALIZADA", "CANCELADA"],
+						enum: SALE_STATUSES,
 					},
 					delivery_type: { type: "string", enum: ["ENTREGA", "RETIRADA"] },
 					created_at: { type: "string", format: "date-time" },
@@ -856,6 +1222,11 @@ export const swaggerDoc = {
 							"Total do pedido inteiro (inclui frete e itens de outros vendedores)",
 						example: 39.5,
 					},
+					has_pending_adjustment: {
+						type: "boolean",
+						description:
+							"true quando há proposta de ajuste aguardando o cliente (detalhes em `GET /vendedor/pedidos/{id}`)",
+					},
 				},
 				required: [
 					"id",
@@ -865,16 +1236,198 @@ export const swaggerDoc = {
 					"items",
 					"seller_subtotal",
 					"order_total",
+					"has_pending_adjustment",
 				],
+			},
+			StatusHistoryEntry: {
+				type: "object",
+				description: "Entrada da linha do tempo de status do pedido",
+				properties: {
+					status: { type: "string", enum: SALE_STATUSES },
+					changed_at: { type: "string", format: "date-time" },
+					changed_by: {
+						type: "object",
+						nullable: true,
+						description:
+							"Quem fez a mudança; nulo nos registros anteriores ao histórico",
+						properties: {
+							id: { type: "string", format: "uuid" },
+							name: { type: "string" },
+						},
+					},
+				},
+				required: ["status", "changed_at"],
+			},
+			SaleAdjustment: {
+				type: "object",
+				description:
+					"Proposta de ajuste de itens ou pesagem feita pelo vendedor, com os valores atuais e os propostos",
+				properties: {
+					id: { type: "string", format: "uuid" },
+					reason: { type: "string", example: "Peso real do tomate: 1,8 kg" },
+					status: {
+						type: "string",
+						enum: ["PENDENTE", "ACEITO", "RECUSADO"],
+					},
+					previous_status: {
+						type: "string",
+						enum: SALE_STATUSES,
+						description: "Status ao qual o pedido volta se o cliente aceitar",
+					},
+					created_at: { type: "string", format: "date-time" },
+					items: {
+						type: "array",
+						items: {
+							type: "object",
+							properties: {
+								id: { type: "string", format: "uuid" },
+								sale_product_id: { type: "string", format: "uuid" },
+								product_id: { type: "string", format: "uuid", nullable: true },
+								product_name: { type: "string", example: "Tomate" },
+								original_quantity: { type: "number", example: 2 },
+								proposed_quantity: { type: "number", example: 1.8 },
+								original_unit_price: { type: "number", example: 9 },
+								proposed_unit_price: { type: "number", example: 9 },
+								original_total: { type: "number", example: 18 },
+								proposed_total: { type: "number", example: 16.2 },
+							},
+							required: [
+								"id",
+								"sale_product_id",
+								"product_name",
+								"original_quantity",
+								"proposed_quantity",
+								"original_unit_price",
+								"proposed_unit_price",
+								"original_total",
+								"proposed_total",
+							],
+						},
+					},
+					current_order_total: { type: "number", example: 30.5 },
+					proposed_order_total: {
+						type: "number",
+						description:
+							"Total do pedido se o ajuste for aceito (o frete não muda)",
+						example: 28.7,
+					},
+				},
+				required: [
+					"id",
+					"reason",
+					"status",
+					"previous_status",
+					"items",
+					"current_order_total",
+					"proposed_order_total",
+				],
+			},
+			SellerOrderDetail: {
+				type: "object",
+				description:
+					"Detalhe do pedido visto pelo vendedor: apenas os itens dele, com cliente, histórico e ajuste pendente",
+				properties: {
+					id: { type: "string", format: "uuid" },
+					status: { type: "string", enum: SALE_STATUSES },
+					delivery_type: { type: "string", enum: ["ENTREGA", "RETIRADA"] },
+					created_at: { type: "string", format: "date-time" },
+					updated_at: { type: "string", format: "date-time" },
+					payment_method: { type: "string", nullable: true, example: "PIX" },
+					customer: {
+						type: "object",
+						properties: {
+							id: { type: "string", format: "uuid" },
+							name: { type: "string" },
+							email: { type: "string", format: "email" },
+							phone: { type: "string", nullable: true },
+							address: { type: "string", nullable: true },
+							neighborhood: { type: "string", nullable: true },
+						},
+						required: ["id", "name", "email"],
+					},
+					items: {
+						type: "array",
+						items: { $ref: "#/components/schemas/FormattedSaleItem" },
+					},
+					seller_subtotal: { type: "number", example: 27 },
+					order_total: { type: "number", example: 39.5 },
+					status_history: {
+						type: "array",
+						items: { $ref: "#/components/schemas/StatusHistoryEntry" },
+					},
+					pending_adjustment: {
+						allOf: [{ $ref: "#/components/schemas/SaleAdjustment" }],
+						nullable: true,
+					},
+				},
+				required: [
+					"id",
+					"status",
+					"delivery_type",
+					"customer",
+					"items",
+					"seller_subtotal",
+					"order_total",
+					"status_history",
+					"pending_adjustment",
+				],
+			},
+			ProposeAdjustmentInput: {
+				type: "object",
+				properties: {
+					reason: {
+						type: "string",
+						minLength: 1,
+						maxLength: 500,
+						example: "Peso real do tomate após a pesagem: 1,8 kg",
+					},
+					items: {
+						type: "array",
+						minItems: 1,
+						description:
+							"Itens do próprio vendedor a ajustar, sem repetição. Só a quantidade muda; o preço unitário da compra é mantido.",
+						items: {
+							type: "object",
+							properties: {
+								sale_product_id: {
+									type: "string",
+									format: "uuid",
+									description: "ID do item do pedido (`items[].id` no detalhe)",
+								},
+								quantity: {
+									type: "number",
+									exclusiveMinimum: true,
+									minimum: 0,
+									description:
+										"Nova quantidade, maior que zero, com até 3 casas decimais",
+									example: 1.8,
+								},
+							},
+							required: ["sale_product_id", "quantity"],
+						},
+					},
+				},
+				required: ["reason", "items"],
+			},
+			RespondAdjustmentInput: {
+				type: "object",
+				properties: {
+					aceitar: {
+						type: "boolean",
+						description:
+							"true aplica o ajuste; false recusa e cancela o pedido",
+						example: true,
+					},
+				},
+				required: ["aceitar"],
 			},
 			UpdateSaleStatusInput: {
 				type: "object",
 				properties: {
 					status: {
 						type: "string",
-						enum: ["ABERTA", "FINALIZADA", "CANCELADA"],
-						description:
-							"Transições válidas: ABERTA → FINALIZADA ou ABERTA → CANCELADA. Enviar o mesmo status atual não altera nada.",
+						enum: SALE_STATUSES,
+						description: `${SALE_TRANSITIONS_DESCRIPTION} Enviar o mesmo status atual não altera nada.`,
 						example: "FINALIZADA",
 					},
 				},
@@ -1000,6 +1553,7 @@ export const swaggerDoc = {
 						example: "Olá! Sim, temos estoque fresco hoje.",
 					},
 					is_read: { type: "boolean", example: false },
+					sender: { $ref: "#/components/schemas/ChatParticipantUser" },
 					created_at: { type: "string", format: "date-time" },
 					updated_at: { type: "string", format: "date-time" },
 				},
@@ -1011,6 +1565,44 @@ export const swaggerDoc = {
 					"is_read",
 					"created_at",
 				],
+			},
+			ChatParticipantUser: {
+				type: "object",
+				description:
+					"Dados públicos de um participante do chat. E-mail, CPF, telefone e senha nunca são enviados (VER-108).",
+				properties: {
+					id: {
+						type: "string",
+						format: "uuid",
+						example: "f6a7b8c9-d0e1-2345-f678-901234567890",
+					},
+					name: { type: "string", example: "Maria Souza" },
+				},
+				required: ["id", "name"],
+			},
+			ChatParticipantSeller: {
+				type: "object",
+				description:
+					"Dados públicos do vendedor no chat. CNPJ e descrição não são enviados (VER-108).",
+				properties: {
+					id: {
+						type: "string",
+						format: "uuid",
+						example: "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+					},
+					user_id: {
+						type: "string",
+						format: "uuid",
+						example: "b2c3d4e5-f6a7-8901-bcde-f12345678901",
+					},
+					farm_name: {
+						type: "string",
+						nullable: true,
+						example: "Sítio Boa Vista",
+					},
+					user: { $ref: "#/components/schemas/ChatParticipantUser" },
+				},
+				required: ["id", "user_id"],
 			},
 			ChatResponse: {
 				type: "object",
@@ -1040,6 +1632,8 @@ export const swaggerDoc = {
 						format: "date-time",
 						nullable: true,
 					},
+					customer: { $ref: "#/components/schemas/ChatParticipantUser" },
+					seller: { $ref: "#/components/schemas/ChatParticipantSeller" },
 					created_at: { type: "string", format: "date-time" },
 					updated_at: { type: "string", format: "date-time" },
 				},
@@ -1143,7 +1737,7 @@ export const swaggerDoc = {
 				tags: ["Autenticação"],
 				summary: "Cadastrar novo usuário (Cliente ou Vendedor Rural)",
 				description:
-					"Cria o usuário e já o autentica: o JWT é devolvido no corpo e gravado no cookie HttpOnly `token`. " +
+					"Cria o usuário e já o autentica: o JWT é gravado só no cookie HttpOnly `token` e nunca vai no corpo da resposta. " +
 					"Para `role: VENDEDOR` o perfil de produtor (`seller`) é criado junto, com frete fixo inicial de 0.00. " +
 					"CPF e CNPJ aceitam máscara; apenas os dígitos são considerados e armazenados.",
 				requestBody: {
@@ -1191,6 +1785,72 @@ export const swaggerDoc = {
 										maxLength: 255,
 										nullable: true,
 										example: "Estrada Rural, Km 10",
+									},
+									zip_code: {
+										type: "string",
+										nullable: true,
+										description:
+											"CEP com 8 dígitos ou com máscara (ex: 86300-000). Caso `zip_code` e `cep` sejam informados simultaneamente com valores distintos, `zip_code` prevalece.",
+										example: "86300000",
+									},
+									cep: {
+										type: "string",
+										nullable: true,
+										description:
+											"Alias aceito para `zip_code` (CEP com 8 dígitos ou com máscara). Se ambos forem enviados, `zip_code` prevalece.",
+										example: "86300-000",
+									},
+									street: {
+										type: "string",
+										maxLength: 255,
+										nullable: true,
+										description: "Logradouro/Rua",
+										example: "Estrada Rural",
+									},
+									number: {
+										type: "string",
+										maxLength: 20,
+										nullable: true,
+										description: "Número",
+										example: "Km 10",
+									},
+									complement: {
+										type: "string",
+										maxLength: 100,
+										nullable: true,
+										description: "Complemento",
+										example: "Chácara 4",
+									},
+									neighborhood_name: {
+										type: "string",
+										maxLength: 100,
+										nullable: true,
+										description:
+											"Nome do bairro em texto. Caso `neighborhood_name` e `neighborhood` sejam enviados juntos, `neighborhood_name` prevalece.",
+										example: "Zona Rural",
+									},
+									neighborhood: {
+										type: "string",
+										maxLength: 100,
+										nullable: true,
+										description:
+											"Nome do bairro em texto (alias aceito pelo frontend; mapeado internamente para `neighborhood_name`).",
+										example: "Zona Rural",
+									},
+									city: {
+										type: "string",
+										maxLength: 100,
+										nullable: true,
+										description: "Nome da cidade",
+										example: "Cornélio Procópio",
+									},
+									state: {
+										type: "string",
+										maxLength: 2,
+										nullable: true,
+										description:
+											"Sigla da UF do estado (2 caracteres maiúsculos)",
+										example: "PR",
 									},
 									neighborhood_id: {
 										type: "string",
@@ -1243,15 +1903,29 @@ export const swaggerDoc = {
 							},
 						},
 					},
+					429: {
+						description:
+							"Limite de cadastros por IP excedido (padrão: 10 por hora, `REGISTER_RATE_LIMIT`). O cabeçalho `Retry-After` informa os segundos até liberar.",
+						content: {
+							"application/json": {
+								schema: { $ref: "#/components/schemas/ErrorResponse" },
+								example: {
+									success: false,
+									message:
+										"Muitos cadastros feitos a partir desta rede. Aguarde e tente novamente mais tarde.",
+								},
+							},
+						},
+					},
 				},
 			},
 		},
 		"/auth/login": {
 			post: {
 				tags: ["Autenticação"],
-				summary: "Autenticar usuário e gerar o token JWT",
+				summary: "Autenticar usuário",
 				description:
-					"Valida as credenciais, devolve o JWT no corpo e o grava no cookie HttpOnly `token` (7 dias).",
+					"Valida as credenciais e grava o JWT só no cookie HttpOnly `token` (7 dias). O corpo traz apenas o usuário, sem o token.",
 				requestBody: {
 					required: true,
 					content: {
@@ -1321,6 +1995,138 @@ export const swaggerDoc = {
 				},
 			},
 		},
+		"/auth/forgot-password": {
+			post: {
+				tags: ["Autenticação"],
+				summary: "Pedir o link de redefinição de senha",
+				description:
+					"Rota pública (VER-120). Responde sempre 200 com a mesma mensagem, exista a conta ou não, para não revelar quais e-mails estão cadastrados. " +
+					"Para conta existente e ativa, invalida os links anteriores, gera um token de uso único válido por 30 minutos (o banco guarda só o hash SHA-256) " +
+					"e envia por e-mail o link `APP_URL/redefinir-senha?token=<token>`. Sem `APP_URL`, nenhum link é enviado. " +
+					"Limitada a 5 pedidos por hora por IP (`FORGOT_PASSWORD_RATE_LIMIT`).",
+				requestBody: {
+					required: true,
+					content: {
+						"application/json": {
+							schema: {
+								type: "object",
+								properties: {
+									email: {
+										type: "string",
+										format: "email",
+										example: "joao@sitio.com",
+									},
+								},
+								required: ["email"],
+							},
+						},
+					},
+				},
+				responses: {
+					200: {
+						description:
+							"Pedido recebido (mesma resposta para qualquer e-mail)",
+						content: {
+							"application/json": {
+								schema: { $ref: "#/components/schemas/SuccessMessage" },
+								example: {
+									success: true,
+									message:
+										"Se o e-mail estiver cadastrado, você receberá um link para redefinir a senha.",
+								},
+							},
+						},
+					},
+					400: { $ref: "#/components/responses/ValidationError" },
+					429: {
+						description:
+							"Limite de pedidos por IP excedido. O cabeçalho `Retry-After` informa os segundos até liberar.",
+						content: {
+							"application/json": {
+								schema: { $ref: "#/components/schemas/ErrorResponse" },
+							},
+						},
+					},
+				},
+			},
+		},
+		"/auth/reset-password": {
+			post: {
+				tags: ["Autenticação"],
+				summary: "Redefinir a senha com o token do e-mail",
+				description:
+					"Rota pública (VER-120). O token vem do link do e-mail e vai no corpo, nunca na URL da API. " +
+					"Em uma transação, grava a nova senha (bcrypt), marca o token como usado e invalida os outros links do usuário. " +
+					"Cada token vale uma única vez, mesmo com pedidos simultâneos. Não faz login automático, e sessões já abertas continuam válidas até expirar. " +
+					"Limitada a 10 tentativas a cada 15 minutos por IP (`RESET_PASSWORD_RATE_LIMIT`).",
+				requestBody: {
+					required: true,
+					content: {
+						"application/json": {
+							schema: {
+								type: "object",
+								properties: {
+									token: {
+										type: "string",
+										description: "Token recebido no link do e-mail",
+									},
+									new_password: {
+										type: "string",
+										minLength: 6,
+										example: "novaSenha123",
+									},
+									confirm_password: {
+										type: "string",
+										minLength: 6,
+										description: "Precisa ser igual a `new_password`",
+										example: "novaSenha123",
+									},
+								},
+								required: ["token", "new_password", "confirm_password"],
+							},
+						},
+					},
+				},
+				responses: {
+					200: {
+						description: "Senha redefinida",
+						content: {
+							"application/json": {
+								schema: { $ref: "#/components/schemas/SuccessMessage" },
+								example: {
+									success: true,
+									message:
+										"Senha redefinida com sucesso. Faça login com a nova senha.",
+								},
+							},
+						},
+					},
+					400: {
+						description:
+							"Dados inválidos (senha curta ou confirmação diferente) ou link inválido, expirado ou já usado",
+						content: {
+							"application/json": {
+								schema: { $ref: "#/components/schemas/ErrorResponse" },
+								example: {
+									success: false,
+									message:
+										"Link inválido ou expirado. Solicite uma nova recuperação.",
+								},
+							},
+						},
+					},
+					429: {
+						description:
+							"Limite de tentativas por IP excedido. O cabeçalho `Retry-After` informa os segundos até liberar.",
+						content: {
+							"application/json": {
+								schema: { $ref: "#/components/schemas/ErrorResponse" },
+							},
+						},
+					},
+				},
+			},
+		},
 		"/auth/me": {
 			get: {
 				tags: ["Autenticação"],
@@ -1358,6 +2164,72 @@ export const swaggerDoc = {
 									name: { type: "string", minLength: 2, maxLength: 100 },
 									phone: { type: "string", maxLength: 20, nullable: true },
 									address: { type: "string", maxLength: 255, nullable: true },
+									zip_code: {
+										type: "string",
+										nullable: true,
+										description:
+											"CEP com 8 dígitos ou com máscara (ex: 86300-000). Caso `zip_code` e `cep` sejam informados simultaneamente com valores distintos, `zip_code` prevalece.",
+										example: "86300000",
+									},
+									cep: {
+										type: "string",
+										nullable: true,
+										description:
+											"Alias aceito para `zip_code` (CEP com 8 dígitos ou com máscara). Se ambos forem enviados, `zip_code` prevalece.",
+										example: "86300-000",
+									},
+									street: {
+										type: "string",
+										maxLength: 255,
+										nullable: true,
+										description: "Logradouro/Rua",
+										example: "Rua das Palmeiras",
+									},
+									number: {
+										type: "string",
+										maxLength: 20,
+										nullable: true,
+										description: "Número",
+										example: "450",
+									},
+									complement: {
+										type: "string",
+										maxLength: 100,
+										nullable: true,
+										description: "Complemento",
+										example: "Bloco B",
+									},
+									neighborhood_name: {
+										type: "string",
+										maxLength: 100,
+										nullable: true,
+										description:
+											"Nome do bairro em texto. Caso `neighborhood_name` e `neighborhood` sejam enviados juntos, `neighborhood_name` prevalece.",
+										example: "Centro",
+									},
+									neighborhood: {
+										type: "string",
+										maxLength: 100,
+										nullable: true,
+										description:
+											"Nome do bairro em texto (alias aceito pelo frontend; mapeado internamente para `neighborhood_name`).",
+										example: "Centro",
+									},
+									city: {
+										type: "string",
+										maxLength: 100,
+										nullable: true,
+										description: "Nome da cidade",
+										example: "Cornélio Procópio",
+									},
+									state: {
+										type: "string",
+										maxLength: 2,
+										nullable: true,
+										description:
+											"Sigla da UF do estado (2 caracteres maiúsculos)",
+										example: "PR",
+									},
 									neighborhood_id: {
 										type: "string",
 										format: "uuid",
@@ -1455,9 +2327,11 @@ export const swaggerDoc = {
 		"/pessoa/frete": {
 			put: {
 				tags: ["Pessoa e Perfil"],
-				summary: "Configurar a taxa de frete fixo do vendedor",
+				summary: "Configurar o frete do vendedor (por km ou taxa fixa)",
 				description:
-					"O frete fixo é somado ao total quando o cliente escolhe a modalidade ENTREGA.",
+					"Com origem (latitude e longitude) configurada, o frete é `taxa base + distância de condução em km × preço por km`, limitado ao raio de entrega. " +
+					"Sem origem, vale a taxa fixa (`fixed_shipping_rate`). Todos os campos são opcionais: só o que vier na requisição é alterado. " +
+					"Para remover a origem e voltar à taxa fixa, envie latitude e longitude como null.",
 				security: authenticated,
 				requestBody: {
 					required: true,
@@ -1465,21 +2339,71 @@ export const swaggerDoc = {
 						"application/json": {
 							schema: {
 								type: "object",
+								minProperties: 1,
 								properties: {
 									fixed_shipping_rate: {
 										type: "number",
 										minimum: 0,
+										description: "Taxa fixa de reserva",
 										example: 12.5,
 									},
+									shipping_base_fee: {
+										type: "number",
+										minimum: 0,
+										example: 5,
+									},
+									shipping_price_per_km: {
+										type: "number",
+										minimum: 0,
+										example: 2,
+									},
+									max_delivery_radius_km: {
+										type: "number",
+										nullable: true,
+										exclusiveMinimum: true,
+										minimum: 0,
+										description: "Maior que zero. Nulo = sem limite",
+										example: 20,
+									},
+									latitude: {
+										type: "number",
+										nullable: true,
+										minimum: -90,
+										maximum: 90,
+										description: "Enviar junto com longitude",
+										example: -23.1812,
+									},
+									longitude: {
+										type: "number",
+										nullable: true,
+										minimum: -180,
+										maximum: 180,
+										example: -50.6468,
+									},
 								},
-								required: ["fixed_shipping_rate"],
+							},
+							examples: {
+								porKm: {
+									summary: "Frete por km com raio de 20 km",
+									value: {
+										shipping_base_fee: 5,
+										shipping_price_per_km: 2,
+										max_delivery_radius_km: 20,
+										latitude: -23.1812,
+										longitude: -50.6468,
+									},
+								},
+								taxaFixa: {
+									summary: "Somente a taxa fixa",
+									value: { fixed_shipping_rate: 12.5 },
+								},
 							},
 						},
 					},
 				},
 				responses: {
 					200: {
-						description: "Taxa de frete atualizada com sucesso",
+						description: "Frete atualizado com sucesso",
 						content: {
 							"application/json": {
 								schema: {
@@ -1490,9 +2414,34 @@ export const swaggerDoc = {
 											type: "string",
 											example: "Frete atualizado com sucesso!",
 										},
-										fixed_shipping_rate: { type: "number", example: 12.5 },
+										fixed_shipping_rate: {
+											type: "number",
+											nullable: true,
+											example: 12.5,
+										},
+										shipping_base_fee: { type: "number", example: 5 },
+										shipping_price_per_km: { type: "number", example: 2 },
+										max_delivery_radius_km: {
+											type: "number",
+											nullable: true,
+											example: 20,
+										},
+										latitude: {
+											type: "number",
+											nullable: true,
+											example: -23.1812,
+										},
+										longitude: {
+											type: "number",
+											nullable: true,
+											example: -50.6468,
+										},
+										pricing_mode: {
+											type: "string",
+											enum: ["POR_KM", "TAXA_FIXA"],
+										},
 									},
-									required: ["success", "message", "fixed_shipping_rate"],
+									required: ["success", "message", "pricing_mode"],
 								},
 							},
 						},
@@ -1529,7 +2478,7 @@ export const swaggerDoc = {
 				summary: "Listar produtos públicos com filtros, busca e paginação",
 				description:
 					"Por padrão lista apenas produtos ativos e com estoque (`disponivel=true`). " +
-					"Os parâmetros `categoriaId`/`category_id`, `vendedorId`/`seller_id` e `termo`/`search`/`q` são sinônimos.",
+					"Os parâmetros `categoria`, `category_id`, `seller_id`, `pagina`, `search` e `q` são aliases opcionais aceitos para compatibilidade e conveniência dos clientes.",
 				parameters: [
 					{
 						name: "termo",
@@ -1542,7 +2491,14 @@ export const swaggerDoc = {
 						name: "categoriaId",
 						in: "query",
 						schema: { type: "string", format: "uuid" },
-						description: "Filtrar por categoria. Sinônimo: `category_id`",
+						description:
+							"Filtrar por ID da categoria. Aliases opcionais: `categoria` e `category_id`",
+					},
+					{
+						name: "categoria",
+						in: "query",
+						schema: { type: "string", format: "uuid" },
+						description: "Alias opcional para `categoriaId`",
 					},
 					{
 						name: "vendedorId",
@@ -1561,13 +2517,25 @@ export const swaggerDoc = {
 						name: "page",
 						in: "query",
 						schema: { type: "integer", minimum: 1, default: 1 },
-						description: "Número da página",
+						description:
+							"Número da página (inteiro positivo, mínimo 1). Alias opcional: `pagina`",
+					},
+					{
+						name: "pagina",
+						in: "query",
+						schema: { type: "integer", minimum: 1, default: 1 },
+						description: "Alias opcional para `page`",
 					},
 					{
 						name: "limit",
 						in: "query",
-						schema: { type: "integer", minimum: 1, default: 12 },
-						description: "Itens por página",
+						schema: {
+							type: "integer",
+							minimum: 1,
+							maximum: 100,
+							default: 12,
+						},
+						description: "Itens por página (mínimo 1, máximo 100, padrão 12)",
 					},
 					{
 						name: "orderBy",
@@ -1592,6 +2560,13 @@ export const swaggerDoc = {
 				responses: {
 					200: {
 						description: "Produtos retornados com sucesso",
+						headers: {
+							"Cache-Control": {
+								schema: { type: "string", example: "no-cache" },
+								description:
+									"Exige revalidação condicional no servidor via ETag",
+							},
+						},
 						content: {
 							"application/json": {
 								schema: {
@@ -1625,6 +2600,13 @@ export const swaggerDoc = {
 				responses: {
 					200: {
 						description: "Detalhe do produto retornado com sucesso",
+						headers: {
+							"Cache-Control": {
+								schema: { type: "string", example: "no-cache" },
+								description:
+									"Exige revalidação condicional no servidor via ETag",
+							},
+						},
 						content: {
 							"application/json": {
 								schema: { $ref: "#/components/schemas/ProductDetail" },
@@ -1644,6 +2626,47 @@ export const swaggerDoc = {
 				},
 			},
 		},
+		"/vendedores/{id}": {
+			get: {
+				tags: ["Vendedores (Público)"],
+				summary: "Obter o perfil público de um produtor",
+				description:
+					"Rota pública, sem autenticação. O `id` é o do vendedor (`sellers.id`, o mesmo de `product.seller.id`), não o do usuário. " +
+					"Traz a fazenda, o tempo na plataforma, a localização geral (bairro, cidade e UF), a reputação, o total de vendas finalizadas " +
+					"e os produtos ativos com estoque. Vendedor inexistente ou com a conta desativada responde 404.",
+				parameters: [idPathParameter],
+				responses: {
+					200: {
+						description: "Perfil público retornado com sucesso",
+						headers: {
+							"Cache-Control": {
+								schema: { type: "string", example: "no-cache" },
+								description:
+									"Exige revalidação condicional no servidor via ETag",
+							},
+						},
+						content: {
+							"application/json": {
+								schema: { $ref: "#/components/schemas/SellerPublicProfile" },
+							},
+						},
+					},
+					400: { $ref: "#/components/responses/ValidationError" },
+					404: {
+						description: "Vendedor não encontrado ou com a conta desativada",
+						content: {
+							"application/json": {
+								schema: { $ref: "#/components/schemas/ErrorResponse" },
+								example: {
+									success: false,
+									message: "Vendedor não encontrado.",
+								},
+							},
+						},
+					},
+				},
+			},
+		},
 		"/categorias": {
 			get: {
 				tags: ["Categorias"],
@@ -1651,6 +2674,12 @@ export const swaggerDoc = {
 				responses: {
 					200: {
 						description: "Lista de categorias retornada com sucesso",
+						headers: {
+							"Cache-Control": {
+								schema: { type: "string", example: "public, max-age=300" },
+								description: "Cache público de até 5 minutos",
+							},
+						},
 						content: {
 							"application/json": {
 								schema: {
@@ -1670,6 +2699,12 @@ export const swaggerDoc = {
 				responses: {
 					200: {
 						description: "Lista de unidades de medida retornada com sucesso",
+						headers: {
+							"Cache-Control": {
+								schema: { type: "string", example: "public, max-age=300" },
+								description: "Cache público de até 5 minutos",
+							},
+						},
 						content: {
 							"application/json": {
 								schema: {
@@ -1880,6 +2915,16 @@ export const swaggerDoc = {
 				responses: {
 					200: {
 						description: "Carrinho retornado com sucesso",
+						headers: {
+							"Cache-Control": {
+								schema: {
+									type: "string",
+									example: "private, no-cache",
+								},
+								description:
+									"Cache privado do usuário autenticado com revalidação condicional",
+							},
+						},
 						content: {
 							"application/json": {
 								schema: { $ref: "#/components/schemas/Cart" },
@@ -2141,7 +3186,8 @@ export const swaggerDoc = {
 				summary: "Finalizar a compra a partir do carrinho",
 				description:
 					"Executa tudo em uma transação: valida o estoque com bloqueio, baixa o estoque, cria a venda como ABERTA com o preço de cada item, registra o pagamento e esvazia o carrinho. " +
-					"Se `delivery_type` ou `payment_method` não forem enviados, usa os valores salvos no carrinho (pagamento padrão: Dinheiro).",
+					"Se `delivery_type` ou `payment_method` não forem enviados, usa os valores salvos no carrinho (pagamento padrão: Dinheiro). " +
+					"Na ENTREGA, o frete é recalculado no servidor (por km via OpenRouteService ou taxa fixa de reserva) antes da transação e gravado em `shipping_amount` e `shipping_distance_km`.",
 				security: authenticated,
 				requestBody: {
 					required: false,
@@ -2177,7 +3223,7 @@ export const swaggerDoc = {
 					},
 					400: {
 						description:
-							"Carrinho vazio, modalidade de entrega indefinida, produto desativado ou estoque insuficiente",
+							"Carrinho vazio, modalidade de entrega indefinida, produto desativado, estoque insuficiente, endereço incompleto para ENTREGA ou endereço fora do raio de entrega de algum produtor",
 						content: {
 							"application/json": {
 								schema: { $ref: "#/components/schemas/ErrorResponse" },
@@ -2193,6 +3239,25 @@ export const swaggerDoc = {
 							},
 						},
 					},
+					409: {
+						description:
+							"O carrinho mudou entre o cálculo do frete e a finalização; revisar e tentar de novo",
+						content: {
+							"application/json": {
+								schema: { $ref: "#/components/schemas/ErrorResponse" },
+							},
+						},
+					},
+					422: {
+						description:
+							"Endereço do cliente não localizado ou sem rota de carro até o produtor",
+						content: {
+							"application/json": {
+								schema: { $ref: "#/components/schemas/ErrorResponse" },
+							},
+						},
+					},
+					503: { $ref: "#/components/responses/ServiceUnavailable" },
 				},
 			},
 		},
@@ -2245,13 +3310,65 @@ export const swaggerDoc = {
 				},
 			},
 		},
+		"/vendas/{id}/responder-ajuste": {
+			post: {
+				tags: ["Vendas e Checkout"],
+				summary: "Responder à proposta de ajuste (cliente)",
+				description:
+					"Ação exclusiva do cliente da compra, executada em uma única transação. " +
+					"**Aceitar** aplica as novas quantidades, acerta o estoque pela diferença, recalcula o total (o frete não muda), " +
+					"atualiza o pagamento registrado e devolve o pedido ao status anterior à proposta. " +
+					"**Recusar** cancela o pedido inteiro e devolve o estoque de todos os itens. " +
+					"Duas respostas simultâneas: só a primeira vale; a outra recebe 409.",
+				security: authenticated,
+				parameters: [idPathParameter],
+				requestBody: {
+					required: true,
+					content: {
+						"application/json": {
+							schema: { $ref: "#/components/schemas/RespondAdjustmentInput" },
+						},
+					},
+				},
+				responses: {
+					200: {
+						description: "Resposta registrada; retorna a compra atualizada",
+						content: {
+							"application/json": {
+								schema: { $ref: "#/components/schemas/Purchase" },
+							},
+						},
+					},
+					400: { $ref: "#/components/responses/ValidationError" },
+					401: { $ref: "#/components/responses/Unauthorized" },
+					404: {
+						description:
+							"Compra inexistente ou de outro cliente (a existência não é revelada)",
+						content: {
+							"application/json": {
+								schema: { $ref: "#/components/schemas/ErrorResponse" },
+							},
+						},
+					},
+					409: {
+						description:
+							"Não há proposta pendente (inclui uma resposta já dada) ou o estoque não cobre mais o aumento proposto",
+						content: {
+							"application/json": {
+								schema: { $ref: "#/components/schemas/ErrorResponse" },
+							},
+						},
+					},
+				},
+			},
+		},
 		"/vendas/{id}/status": {
 			patch: {
 				tags: ["Vendas e Checkout"],
 				summary: "Alterar o status de uma venda (vendedor)",
 				description:
 					"Equivalente a `PATCH /vendedor/pedidos/{id}/status` (mesmo comportamento e resposta); é a rota usada pelo frontend. " +
-					"Apenas vendedores com produtos na venda podem alterá-la. ABERTA → FINALIZADA ou ABERTA → CANCELADA; ao cancelar, o estoque dos itens é devolvido.",
+					`Apenas vendedores com produtos na venda podem alterá-la. ${SALE_TRANSITIONS_DESCRIPTION}`,
 				security: authenticated,
 				parameters: [idPathParameter],
 				requestBody: {
@@ -2274,7 +3391,7 @@ export const swaggerDoc = {
 					},
 					400: {
 						description:
-							"Dados inválidos ou venda já finalizada ou cancelada (estados finais não mudam)",
+							"Dados inválidos, transição não permitida pela máquina de estados ou venda já finalizada ou cancelada",
 						content: {
 							"application/json": {
 								schema: { $ref: "#/components/schemas/ErrorResponse" },
@@ -2316,7 +3433,7 @@ export const swaggerDoc = {
 						required: false,
 						schema: {
 							type: "string",
-							enum: ["ABERTA", "FINALIZADA", "CANCELADA"],
+							enum: SALE_STATUSES,
 						},
 						description: "Filtrar por status",
 					},
@@ -2343,7 +3460,8 @@ export const swaggerDoc = {
 		"/vendedor/pedidos/pendentes/count": {
 			get: {
 				tags: ["Vendedor - Pedidos"],
-				summary: "Contar os pedidos pendentes (ABERTA) do vendedor",
+				summary:
+					"Contar os pedidos que aguardam ação do vendedor (ABERTA e EM_PREPARACAO)",
 				security: authenticated,
 				responses: {
 					200: {
@@ -2363,13 +3481,120 @@ export const swaggerDoc = {
 				},
 			},
 		},
+		"/vendedor/pedidos/{id}": {
+			get: {
+				tags: ["Vendedor - Pedidos"],
+				summary: "Detalhar um pedido do vendedor",
+				description:
+					"Mostra apenas os itens do vendedor logado, os dados de contato e entrega do cliente (sem senha nem CPF), " +
+					"a forma de pagamento, a linha do tempo de status e a proposta de ajuste pendente, se houver.",
+				security: authenticated,
+				parameters: [idPathParameter],
+				responses: {
+					200: {
+						description: "Detalhe do pedido",
+						content: {
+							"application/json": {
+								schema: { $ref: "#/components/schemas/SellerOrderDetail" },
+							},
+						},
+					},
+					400: { $ref: "#/components/responses/ValidationError" },
+					401: { $ref: "#/components/responses/Unauthorized" },
+					403: {
+						description:
+							"Permissão restrita a vendedores ou pedido sem produtos do vendedor",
+						content: {
+							"application/json": {
+								schema: { $ref: "#/components/schemas/ErrorResponse" },
+							},
+						},
+					},
+					404: {
+						description: "Pedido ou perfil de vendedor não encontrado",
+						content: {
+							"application/json": {
+								schema: { $ref: "#/components/schemas/ErrorResponse" },
+							},
+						},
+					},
+				},
+			},
+		},
+		"/vendedor/pedidos/{id}/propor-ajuste": {
+			post: {
+				tags: ["Vendedor - Pedidos"],
+				summary: "Propor ajuste de itens ou pesagem ao cliente",
+				description:
+					"Só para pedidos ABERTA ou EM_PREPARACAO e só para os itens do vendedor. O pedido passa a AGUARDANDO_APROVACAO_CLIENTE " +
+					"e guarda o status anterior. Total, pagamento e estoque **não mudam** até o cliente aceitar. Um aumento de quantidade " +
+					"precisa caber no estoque disponível. Existe no máximo uma proposta pendente por pedido.",
+				security: authenticated,
+				parameters: [idPathParameter],
+				requestBody: {
+					required: true,
+					content: {
+						"application/json": {
+							schema: { $ref: "#/components/schemas/ProposeAdjustmentInput" },
+						},
+					},
+				},
+				responses: {
+					201: {
+						description:
+							"Proposta criada; retorna o detalhe do pedido com `pending_adjustment`",
+						content: {
+							"application/json": {
+								schema: { $ref: "#/components/schemas/SellerOrderDetail" },
+							},
+						},
+					},
+					400: {
+						description:
+							"Dados inválidos (lista de campos), item fora do pedido, quantidade igual à atual, aumento acima do estoque " +
+							"ou status que não permite ajuste",
+						content: {
+							"application/json": {
+								schema: { $ref: "#/components/schemas/ErrorResponse" },
+							},
+						},
+					},
+					401: { $ref: "#/components/responses/Unauthorized" },
+					403: {
+						description:
+							"Permissão restrita a vendedores, pedido sem produtos do vendedor ou item de outro vendedor",
+						content: {
+							"application/json": {
+								schema: { $ref: "#/components/schemas/ErrorResponse" },
+							},
+						},
+					},
+					404: {
+						description: "Pedido ou perfil de vendedor não encontrado",
+						content: {
+							"application/json": {
+								schema: { $ref: "#/components/schemas/ErrorResponse" },
+							},
+						},
+					},
+					409: {
+						description: "Já existe uma proposta pendente para o pedido",
+						content: {
+							"application/json": {
+								schema: { $ref: "#/components/schemas/ErrorResponse" },
+							},
+						},
+					},
+				},
+			},
+		},
 		"/vendedor/pedidos/{id}/status": {
 			patch: {
 				tags: ["Vendedor - Pedidos"],
 				summary: "Alterar o status de um pedido do vendedor",
 				description:
 					"Equivalente a `PATCH /vendas/{id}/status` (mesmo comportamento e resposta). " +
-					"ABERTA → FINALIZADA ou ABERTA → CANCELADA; ao cancelar, o estoque dos itens é devolvido.",
+					SALE_TRANSITIONS_DESCRIPTION,
 				security: authenticated,
 				parameters: [idPathParameter],
 				requestBody: {
@@ -2881,6 +4106,258 @@ export const swaggerDoc = {
 						content: {
 							"application/json": {
 								schema: { $ref: "#/components/schemas/ErrorResponse" },
+							},
+						},
+					},
+				},
+			},
+		},
+		"/frete/calcular-rota": {
+			post: {
+				tags: ["Frete"],
+				summary: "Simular o frete de um produtor até um destino, com a rota",
+				description:
+					"Público (simulação na página do produto), limitado a 30 requisições por minuto por IP. " +
+					"Calcula a distância de condução (perfil carro) no OpenRouteService e aplica `taxa base + km × preço por km`, arredondado a 2 casas. " +
+					"O destino é informado por coordenadas (latitude e longitude) ou por CEP, nunca os dois. " +
+					"Produtor sem origem configurada responde 200 com `pricing_mode` TAXA_FIXA, sem distância e sem rota.",
+				requestBody: {
+					required: true,
+					content: {
+						"application/json": {
+							schema: {
+								type: "object",
+								properties: {
+									seller_id: {
+										type: "string",
+										format: "uuid",
+										description: "ID do produtor (`seller.id` do produto)",
+									},
+									latitude: { type: "number", minimum: -90, maximum: 90 },
+									longitude: { type: "number", minimum: -180, maximum: 180 },
+									cep: {
+										type: "string",
+										pattern: "^\\d{5}-?\\d{3}$",
+										example: "86300-000",
+									},
+								},
+								required: ["seller_id"],
+							},
+							examples: {
+								coordenadas: {
+									summary: "Destino por coordenadas",
+									value: {
+										seller_id: "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+										latitude: -23.1812,
+										longitude: -50.6468,
+									},
+								},
+								cep: {
+									summary: "Destino por CEP",
+									value: {
+										seller_id: "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+										cep: "86300-000",
+									},
+								},
+							},
+						},
+					},
+				},
+				responses: {
+					200: {
+						description: "Frete calculado",
+						content: {
+							"application/json": {
+								schema: {
+									$ref: "#/components/schemas/CalculateRouteResponse",
+								},
+								example: {
+									seller_id: "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+									pricing_mode: "POR_KM",
+									distance_km: 5,
+									duration_min: 10,
+									shipping_cost: 15,
+									within_radius: true,
+									max_delivery_radius_km: 20,
+									origin: { latitude: -23.1, longitude: -50.6 },
+									destination: { latitude: -23.18, longitude: -50.65 },
+									route: {
+										type: "Feature",
+										properties: {},
+										geometry: {
+											type: "LineString",
+											coordinates: [
+												[-50.6, -23.1],
+												[-50.65, -23.18],
+											],
+										},
+									},
+								},
+							},
+						},
+					},
+					400: { $ref: "#/components/responses/ValidationError" },
+					404: {
+						description: "Produtor não encontrado",
+						content: {
+							"application/json": {
+								schema: { $ref: "#/components/schemas/ErrorResponse" },
+							},
+						},
+					},
+					422: {
+						description:
+							"Destino fora do raio de entrega, CEP não localizado ou sem rota de carro. A mensagem sugere a Retirada.",
+						content: {
+							"application/json": {
+								schema: { $ref: "#/components/schemas/ErrorResponse" },
+								example: {
+									success: false,
+									message:
+										'"Sítio Primavera" entrega até 20 km e o seu endereço fica a 30 km. Escolha a Retirada para este pedido.',
+								},
+							},
+						},
+					},
+					429: {
+						description: "Limite de simulações por minuto excedido",
+						content: {
+							"application/json": {
+								schema: { $ref: "#/components/schemas/ErrorResponse" },
+							},
+						},
+					},
+					503: { $ref: "#/components/responses/ServiceUnavailable" },
+				},
+			},
+		},
+		"/upload/presigned-url": {
+			post: {
+				tags: ["Upload de Imagens"],
+				summary: "Gerar URL assinada para enviar a foto de um produto",
+				description:
+					"Exige papel VENDEDOR e é limitado a 30 requisições por minuto por IP (`UPLOAD_RATE_LIMIT`). " +
+					"A API não recebe o arquivo: devolve `uploadUrl`, uma URL de `PUT` válida por 5 minutos (300 s), e `fileUrl`, a URL pública final. " +
+					"O navegador faz `PUT` do binário direto em `uploadUrl`, sem cookie, com os cabeçalhos `Content-Type` e `Content-Length` iguais aos informados aqui. " +
+					"Tipo e tamanho fazem parte da assinatura, então a R2 recusa um envio diferente do declarado. " +
+					"Depois do envio, grave `fileUrl` no `image_url` do produto. " +
+					"A chave no bucket é `products/<user_id>/<uuid>.<ext>`, gerada no servidor; `filename` é só informativo e nunca entra no nome. " +
+					"A R2 não confere o conteúdo real dos bytes: o tipo validado é o declarado. " +
+					"A resposta usa `Cache-Control: no-store`, e `uploadUrl` é uma credencial temporária que não deve ir para log.",
+				security: authenticated,
+				requestBody: {
+					required: true,
+					content: {
+						"application/json": {
+							schema: {
+								type: "object",
+								properties: {
+									contentType: {
+										type: "string",
+										enum: ["image/jpeg", "image/png", "image/webp"],
+									},
+									size: {
+										type: "integer",
+										minimum: 1,
+										maximum: 5242880,
+										description: "Tamanho do arquivo em bytes (máximo 5 MB)",
+									},
+									filename: {
+										type: "string",
+										maxLength: 255,
+										description: "Nome original do arquivo, só informativo",
+									},
+								},
+								required: ["contentType", "size"],
+							},
+							example: {
+								contentType: "image/jpeg",
+								size: 482113,
+								filename: "alface-crespa.jpg",
+							},
+						},
+					},
+				},
+				responses: {
+					200: {
+						description: "URL assinada gerada",
+						content: {
+							"application/json": {
+								schema: {
+									type: "object",
+									properties: {
+										uploadUrl: {
+											type: "string",
+											format: "uri",
+											description: "URL de PUT assinada, válida por 300 s",
+										},
+										fileUrl: {
+											type: "string",
+											format: "uri",
+											description: "URL pública da imagem depois do envio",
+										},
+									},
+									required: ["uploadUrl", "fileUrl"],
+								},
+								example: {
+									uploadUrl:
+										"https://<account_id>.r2.cloudflarestorage.com/verdear-images/products/a1b2c3d4-e5f6-7890-abcd-ef1234567890/7f9c2b1e-3d4a-4c5b-8e6f-0a1b2c3d4e5f.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Expires=300&X-Amz-SignedHeaders=content-length%3Bcontent-type%3Bhost&X-Amz-Signature=...",
+									fileUrl:
+										"https://imagens.verdear.com.br/products/a1b2c3d4-e5f6-7890-abcd-ef1234567890/7f9c2b1e-3d4a-4c5b-8e6f-0a1b2c3d4e5f.jpg",
+								},
+							},
+						},
+					},
+					400: {
+						description:
+							"Tipo não permitido, tamanho inválido ou acima de 5 MB",
+						content: {
+							"application/json": {
+								schema: { $ref: "#/components/schemas/ErrorResponse" },
+								example: {
+									success: false,
+									message: "Falha de validação dos dados de entrada.",
+									errors: [
+										{
+											field: "contentType",
+											message:
+												"Tipo de imagem não permitido. Use JPEG, PNG ou WEBP.",
+										},
+										{
+											field: "size",
+											message: "A imagem deve ter no máximo 5 MB",
+										},
+									],
+								},
+							},
+						},
+					},
+					401: { $ref: "#/components/responses/Unauthorized" },
+					403: { $ref: "#/components/responses/Forbidden" },
+					429: {
+						description: "Limite de pedidos de upload por minuto excedido",
+						content: {
+							"application/json": {
+								schema: { $ref: "#/components/schemas/ErrorResponse" },
+								example: {
+									success: false,
+									message:
+										"Muitos pedidos de envio de imagem em pouco tempo. Aguarde um minuto e tente novamente.",
+								},
+							},
+						},
+					},
+					503: {
+						description:
+							"Armazenamento de imagens (Cloudflare R2) não configurado ou indisponível. A mensagem não expõe detalhes internos.",
+						content: {
+							"application/json": {
+								schema: { $ref: "#/components/schemas/ErrorResponse" },
+								example: {
+									success: false,
+									message:
+										"O envio de imagens está indisponível no momento. Tente novamente mais tarde ou informe a URL da imagem.",
+								},
 							},
 						},
 					},
