@@ -12,3 +12,7 @@ process.env.REGISTER_RATE_LIMIT ||= "1000";
 // nos casos comuns, mas baixos o bastante para o último teste alcançar o 429
 process.env.FORGOT_PASSWORD_RATE_LIMIT ||= "30";
 process.env.RESET_PASSWORD_RATE_LIMIT ||= "30";
+
+// Limite por e-mail do pedido do link (VER-126): acima dos pedidos que um mesmo e-mail faz
+// nos casos comuns do tests/password-reset.test.ts
+process.env.FORGOT_PASSWORD_EMAIL_RATE_LIMIT ||= "10";
