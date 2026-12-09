@@ -239,13 +239,13 @@ Fluxo público em `src/services/password-reset.service.ts`, consumido pelas tela
 - **Uma única função de cálculo** (`ShippingService`, em `src/services/shipping.service.ts`) atende o carrinho, o checkout e o `POST /frete/calcular-rota`, então os valores não divergem.
 - O carrinho **nunca trava por causa do frete**: se o endereço faltar, o destino estiver fora do raio ou o ORS falhar, ele abre com `shipping_status` (`SEM_ENDERECO`, `FORA_DO_RAIO` ou `INDISPONIVEL`) e `shipping_message`. O checkout recusa a Entrega nesses casos.
 - **Integração com o OpenRouteService** (`src/services/routing.service.ts`): rota em `api.heigit.org/openrouteservice/v2` e geocodificação em `api.heigit.org/pelias/v1` (o `api.openrouteservice.org` foi desligado), com `ORS_BASE_URL` trocando só o domínio; chave só em `ORS_API_KEY`, enviada no cabeçalho `Authorization` (nunca na URL nem em log); tempo limite de 8 s; falhas (chave inválida, cota, serviço fora, tempo esgotado) viram `AppError` 503 com mensagem amigável, e rota impossível vira 422; cache em memória de 15 min para rotas e 1 h para geocodificação, para respeitar a cota gratuita (RNF-23). Os logs registram só o tipo da falha, sem endereço ou coordenadas. Na simulação por CEP, o ViaCEP informa antes a rua e a cidade, porque a busca do ORS só pelo CEP devolve o país inteiro. O bairro não é enviado na geocodificação, e a rota aceita origem e destino a até 5 km de uma estrada.
-- A forma de pagamento preferida é salva no carrinho como texto.
+- A forma de pagamento preferida é salva no carrinho como texto, sem validação; quem confere se ela existe é o checkout.
 
 ### Checkout
 Executado em uma única transação (`SaleService.checkout`):
 
 1. Carrega o carrinho e rejeita carrinho vazio.
-2. Define entrega (corpo ou carrinho) e pagamento (corpo, carrinho ou `Dinheiro` como padrão). Em `ENTREGA`, exige o endereço completo do cliente (CEP, logradouro, número, cidade e UF); sem ele responde 400. Como o `address` é derivado dos campos estruturados, o texto livre só vale para clientes anteriores à VER-63 que não têm nenhum campo estruturado. Quem tem algum campo estruturado precisa do conjunto completo.
+2. Define entrega (corpo ou carrinho) e pagamento (corpo, carrinho ou `Dinheiro` como padrão). A forma de pagamento é procurada em `payment_methods` pelo ID ou pela descrição; se não existir, responde 400 e a venda não é criada (VER-124). Em `ENTREGA`, exige o endereço completo do cliente (CEP, logradouro, número, cidade e UF); sem ele responde 400. Como o `address` é derivado dos campos estruturados, o texto livre só vale para clientes anteriores à VER-63 que não têm nenhum campo estruturado. Quem tem algum campo estruturado precisa do conjunto completo.
 3. Para cada item, aplica `pessimistic_write` no produto, valida existência, status ativo e estoque, e decrementa o estoque.
 4. Calcula subtotal, frete por produtor e total. O frete é calculado no servidor **antes** de abrir a transação, para a chamada ao OpenRouteService não segurar os bloqueios de estoque; dentro da transação, se o carrinho tiver mudado de produtores, a operação é recusada com 409. Entrega fora do raio de algum produtor é recusada com 400 antes de qualquer alteração.
 5. Cria `Sale` (`ABERTA`, com `shipping_amount` e `shipping_distance_km`), a primeira entrada do histórico de status, `SaleProduct` com o preço unitário congelado e `Payment`.
@@ -397,7 +397,7 @@ npm run dev              # http://localhost:3000
 Documentação interativa: `http://localhost:3000/docs` (especificação OpenAPI em `http://localhost:3000/docs.json`).
 
 ### Produção com Docker
-O `Dockerfile` compila o TypeScript no estágio `builder` e copia apenas `dist/` e as dependências de produção para o estágio `runner`. O `entrypoint.sh` executa `migration:run` antes de iniciar `node dist/server.js`. O seed **não** roda automaticamente: execute `npm run seed` uma vez em cada ambiente novo.
+O `Dockerfile` compila o TypeScript no estágio `builder` e copia apenas `dist/` e as dependências de produção para o estágio `runner`. O `entrypoint.sh` executa `migration:run` antes de iniciar `node dist/server.js`. O seed **não** roda automaticamente: execute `npm run seed` uma vez em cada ambiente novo. As formas de pagamento são a exceção: a migration `SeedPaymentMethods` já as insere (VER-124).
 
 ### Ambientes
 

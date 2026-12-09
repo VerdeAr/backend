@@ -3223,7 +3223,7 @@ export const swaggerDoc = {
 					},
 					400: {
 						description:
-							"Carrinho vazio, modalidade de entrega indefinida, produto desativado, estoque insuficiente, endereço incompleto para ENTREGA ou endereço fora do raio de entrega de algum produtor",
+							"Carrinho vazio, modalidade de entrega indefinida, forma de pagamento inexistente, produto desativado, estoque insuficiente, endereço incompleto para ENTREGA ou endereço fora do raio de entrega de algum produtor",
 						content: {
 							"application/json": {
 								schema: { $ref: "#/components/schemas/ErrorResponse" },

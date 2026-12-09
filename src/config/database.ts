@@ -27,6 +27,7 @@ import { AddStructuredAddressToUsers1790124600000 } from "@/migrations/179012460
 import { SaleAdjustmentsAndStatusHistory1793827055534 } from "@/migrations/1793827055534-SaleAdjustmentsAndStatusHistory.js";
 import { AddDynamicShippingFields1794441600000 } from "@/migrations/1794441600000-AddDynamicShippingFields.js";
 import { CreatePasswordResetTokens1796083200000 } from "@/migrations/1796083200000-CreatePasswordResetTokens.js";
+import { SeedPaymentMethods1796688000000 } from "@/migrations/1796688000000-SeedPaymentMethods.js";
 
 const { DB_HOST, DB_PORT, DB_USER, DB_PASS, DB_NAME } = process.env;
 
@@ -67,6 +68,7 @@ export const AppDataSource = new DataSource({
 		SaleAdjustmentsAndStatusHistory1793827055534,
 		AddDynamicShippingFields1794441600000,
 		CreatePasswordResetTokens1796083200000,
+		SeedPaymentMethods1796688000000,
 	],
 	subscribers: [],
 });
