@@ -82,7 +82,7 @@ Documentação interativa:
 | `DB_NAME` | Nome do banco | `verdear` |
 | `JWT_SECRET` | Segredo de assinatura dos tokens | `default_secret` |
 | `CORS_ORIGIN` | Origens permitidas, separadas por vírgula | `http://localhost:5173` |
-| `RESEND_API_KEY` | Chave do Resend para os e-mails transacionais (VER-83). Vazia: nenhum e-mail é enviado e a API segue normal | vazia |
+| `RESEND_API_KEY` | Chave do Resend para os e-mails transacionais (VER-83, VER-125). Vazia (ou só espaços): nenhum e-mail é enviado, a API exibe aviso na inicialização e segue normal | vazia |
 | `EMAIL_FROM` | Remetente dos e-mails; precisa ser de um domínio verificado no Resend | `VerdeAr <onboarding@resend.dev>` |
 | `APP_URL` | Endereço do frontend usado nos botões dos e-mails e no link de recuperação de senha (ex.: `https://app.seudominio.com`). Sem ela, os e-mails saem sem botão e **o link de recuperação não é enviado**; obrigatória em homologação e produção | não definida |
 | `EMAIL_SEND_INTERVAL_MS` | Opcional. Intervalo mínimo entre e-mails, para respeitar o limite por segundo do Resend | `500` |
@@ -99,6 +99,7 @@ Documentação interativa:
 
 > Nunca comite o `.env`. Troque `JWT_SECRET` em qualquer ambiente que não seja local.
 > Sem as variáveis `R2_*`, só o `POST /upload/presigned-url` fica indisponível (503); o resto da API funciona.
+> O `dotenv` não sobrescreve variáveis já definidas no ambiente do sistema/terminal, e o `npm run dev` (`tsx watch`) não observa alterações no `.env` (reinicie o processo manualmente após editá-lo). Ao testar localmente sem envio de e-mail (`RESEND_API_KEY=""`), confira que o aviso `[Resend] RESEND_API_KEY não configurada...` aparece na inicialização e que `VITE_API_BASEURL` do frontend aponta para `http://localhost:3000`.
 
 ### Seed
 

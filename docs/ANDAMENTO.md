@@ -67,7 +67,7 @@ Resultado: os ambientes de **homologação** e **produção** estão no ar, com 
 | Tarefa | Status | Backend | Frontend | QA |
 |---|---|---|---|---|
 | VER-58 — Mensagens e chat com WebSocket (Socket.io) | Fazendo | VER-59 Feito (no `main`) | VER-60 Feito | VER-61 **Fazendo** |
-| VER-82 — E-mails transacionais com Resend | A fazer (a tarefa; o backend já começou) | VER-83 **Fazendo** (branch `feat/VER-83-emails-transacionais-resend`: SDK Resend, `email.service.ts`, quatro templates, disparos no cadastro, no checkout e na mudança de status, e testes com o Resend simulado) | VER-84 A fazer | VER-85 A fazer |
+| VER-82 — E-mails transacionais com Resend | Feito | VER-83 Feito (no `main`); VER-125 **Revisão** (correção CT-13: `.trim()` em `RESEND_API_KEY`, aviso de chave ausente já no boot em `server.ts`, blindagem do setup de testes e documentação de precedência do `dotenv` / `VITE_API_BASEURL`) | VER-84 Feito (no `main`) | VER-85 Feito |
 | VER-62 — Endereços com CEP e autopreenchimento | Fazendo | VER-63 **Revisão** (migration de endereço estruturado e normalização de CEP) | VER-64 **Revisão** | VER-65 A fazer |
 | VER-74 — Blindagem de autenticação com cookies HTTP-Only | Fazendo | VER-75 Feito (no `main`) | VER-76 Feito | VER-77 **Fazendo** |
 | VER-78 — Avaliação pós-venda | Fazendo | VER-79 Feito (no `main`) | VER-80 Feito | VER-81 A fazer |
