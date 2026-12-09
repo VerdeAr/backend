@@ -106,7 +106,7 @@ Documentação interativa:
 
 - **Categorias:** Hortifrúti, Laticínios, Grãos, Pães e Massas, Temperos, Bebidas, Doces, Carnes e Ovos
 - **Unidades de medida:** kg, g, L, ml, un, dz, pct, cx
-- **Formas de pagamento:** Cartão, PIX, Dinheiro, Boleto
+- **Formas de pagamento:** Cartão, PIX, Dinheiro, Boleto (também inseridas pelo `migration:run`, porque o checkout depende delas)
 - **Bairros:** Centro, Jardim Progresso, Vila Nova, Jardim Primavera, Vila Santa Terezinha e Zona Rural (Cornélio Procópio)
 
 ## Scripts
