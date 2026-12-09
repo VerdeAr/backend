@@ -15,7 +15,7 @@ import { orderStatusEmail } from "@/emails/templates/order-status";
 import { sellerNewOrderEmail } from "@/emails/templates/seller-new-order";
 import { welcomeEmail } from "@/emails/templates/welcome";
 import { DeliveryType, SaleStatus, UserRole } from "@/entities/enums";
-import { EmailService } from "@/services/email.service";
+import { EmailService, emailService } from "@/services/email.service";
 import {
 	createProduct,
 	placeOrder,
@@ -244,6 +244,38 @@ describe("EmailService", () => {
 
 		expect(sendMock).not.toHaveBeenCalled();
 		expect(warnSpy).toHaveBeenCalledTimes(1);
+	});
+
+	it("RESEND_API_KEY apenas com espaços em branco não chama o Resend e avisa uma única vez", async () => {
+		process.env.RESEND_API_KEY = "   ";
+		const service = new EmailService();
+
+		expect(await service.send("boas-vindas", message)).toBe(false);
+		service.dispatch("confirmacao-pedido", message);
+		await service.idle();
+
+		expect(sendMock).not.toHaveBeenCalled();
+		expect(warnSpy).toHaveBeenCalledTimes(1);
+	});
+
+	it("warnIfUnconfigured avisa na inicialização sem duplicar no primeiro envio", async () => {
+		process.env.RESEND_API_KEY = "";
+		const service = new EmailService();
+
+		expect(service.warnIfUnconfigured()).toBe(false);
+		expect(warnSpy).toHaveBeenCalledTimes(1);
+
+		expect(await service.send("boas-vindas", message)).toBe(false);
+		expect(sendMock).not.toHaveBeenCalled();
+		expect(warnSpy).toHaveBeenCalledTimes(1);
+
+		process.env.RESEND_API_KEY = "re_chave_de_teste";
+		expect(service.warnIfUnconfigured()).toBe(true);
+		expect(warnSpy).toHaveBeenCalledTimes(1);
+
+		process.env.RESEND_API_KEY = "";
+		expect(service.warnIfUnconfigured()).toBe(false);
+		expect(warnSpy).toHaveBeenCalledTimes(2);
 	});
 
 	it("envia com o remetente de EMAIL_FROM", async () => {
@@ -476,6 +508,31 @@ describe("disparos nos fluxos da API", () => {
 				errorSpy.mock.calls.filter(([log]) =>
 					String(log).includes("Resend fora do ar"),
 				).length >= 3,
+		);
+	});
+
+	it("com RESEND_API_KEY vazia o checkout retorna 201, não envia e-mail e registra aviso único", async () => {
+		await emailService.idle();
+		emailService.warnIfUnconfigured();
+		sendMock.mockClear();
+		warnSpy.mockClear();
+
+		process.env.RESEND_API_KEY = "";
+
+		const saleId = await placeOrder(
+			customer.client,
+			[{ productId: productA.id, quantity: 1 }],
+			"RETIRADA",
+		);
+
+		await settle();
+		await emailService.idle();
+
+		expect(saleId).toBeTruthy();
+		expect(sendMock).not.toHaveBeenCalled();
+		expect(warnSpy).toHaveBeenCalledTimes(1);
+		expect(warnSpy).toHaveBeenCalledWith(
+			"[Resend] RESEND_API_KEY não configurada: os e-mails transacionais não serão enviados.",
 		);
 	});
 });
