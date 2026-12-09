@@ -88,8 +88,9 @@ Documentação interativa:
 | `EMAIL_SEND_INTERVAL_MS` | Opcional. Intervalo mínimo entre e-mails, para respeitar o limite por segundo do Resend | `500` |
 | `REGISTER_RATE_LIMIT` | Opcional. Cadastros por hora por IP em `POST /auth/register` | `10` |
 | `FORGOT_PASSWORD_RATE_LIMIT` | Opcional. Pedidos de link de recuperação por hora por IP em `POST /auth/forgot-password` | `5` |
+| `FORGOT_PASSWORD_EMAIL_RATE_LIMIT` | Opcional. Pedidos de link de recuperação por hora para um mesmo e-mail em `POST /auth/forgot-password` (VER-126) | `3` |
 | `RESET_PASSWORD_RATE_LIMIT` | Opcional. Tentativas de troca de senha a cada 15 minutos por IP em `POST /auth/reset-password` | `10` |
-| `TRUST_PROXY` | Opcional. Número de proxies reversos à frente da API (ex.: `1` no Coolify), para os limites por IP usarem o IP do visitante | não definida |
+| `TRUST_PROXY` | Opcional. Número de proxies reversos à frente da API, para os limites por IP usarem o IP do visitante. Em homologação e produção são **`2`** (Cloudflare + Traefik do Coolify); com `1`, os limites contam o IP da Cloudflare, que muda a cada pedido, e deixam de valer (VER-126). Sem definir no acesso direto local | não definida |
 | `R2_ACCOUNT_ID` | ID da conta Cloudflare da R2 (upload de imagens, VER-87) | vazio |
 | `R2_ACCESS_KEY_ID` | Access Key ID do token da R2 | vazio |
 | `R2_SECRET_ACCESS_KEY` | Secret Access Key do token da R2 (nunca versionar) | vazio |

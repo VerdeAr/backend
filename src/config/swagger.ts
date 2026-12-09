@@ -2003,7 +2003,8 @@ export const swaggerDoc = {
 					"Rota pública (VER-120). Responde sempre 200 com a mesma mensagem, exista a conta ou não, para não revelar quais e-mails estão cadastrados. " +
 					"Para conta existente e ativa, invalida os links anteriores, gera um token de uso único válido por 30 minutos (o banco guarda só o hash SHA-256) " +
 					"e envia por e-mail o link `APP_URL/redefinir-senha?token=<token>`. Sem `APP_URL`, nenhum link é enviado. " +
-					"Limitada a 5 pedidos por hora por IP (`FORGOT_PASSWORD_RATE_LIMIT`).",
+					"Limitada a 5 pedidos por hora por IP (`FORGOT_PASSWORD_RATE_LIMIT`) e a 3 pedidos por hora por e-mail (`FORGOT_PASSWORD_EMAIL_RATE_LIMIT`, VER-126). " +
+					"O limite por e-mail vale exista a conta ou não e trata maiúsculas e minúsculas como o mesmo e-mail.",
 				requestBody: {
 					required: true,
 					content: {
@@ -2040,10 +2041,15 @@ export const swaggerDoc = {
 					400: { $ref: "#/components/responses/ValidationError" },
 					429: {
 						description:
-							"Limite de pedidos por IP excedido. O cabeçalho `Retry-After` informa os segundos até liberar.",
+							"Limite de pedidos por IP ou por e-mail excedido. O cabeçalho `Retry-After` informa os segundos até liberar.",
 						content: {
 							"application/json": {
 								schema: { $ref: "#/components/schemas/ErrorResponse" },
+								example: {
+									success: false,
+									message:
+										"Muitos pedidos de recuperação para este e-mail. Aguarde e tente novamente mais tarde.",
+								},
 							},
 						},
 					},
