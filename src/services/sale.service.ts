@@ -216,6 +216,40 @@ export class SaleService {
 	}
 
 	/**
+	 * Localiza a forma de pagamento pelo ID ou pela descrição (sem diferenciar maiúsculas).
+	 * Lança 400 se ela não existir: a venda nunca é gravada sem forma de pagamento (VER-124).
+	 */
+	private async resolvePaymentMethodId(
+		manager: EntityManager,
+		input: string,
+	): Promise<string> {
+		const isUuid =
+			/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+				input,
+			);
+		let paymentMethod: PaymentMethod | null = null;
+
+		if (isUuid) {
+			paymentMethod = await manager.findOne(PaymentMethod, {
+				where: { id: input },
+			});
+		}
+
+		if (!paymentMethod) {
+			paymentMethod = await manager
+				.createQueryBuilder(PaymentMethod, "pm")
+				.where("LOWER(pm.description) = LOWER(:desc)", { desc: input })
+				.getOne();
+		}
+
+		if (!paymentMethod) {
+			throw new AppError("Forma de pagamento inválida.", 400);
+		}
+
+		return paymentMethod.id;
+	}
+
+	/**
 	 * Realiza o checkout transacional com garantia ACID:
 	 * 1. Executa sob transação controlada (AppDataSource.transaction).
 	 * 2. Valida o carrinho do usuário e seus itens.
@@ -277,9 +311,12 @@ export class SaleService {
 				}
 			}
 
-			// 3. Determina a forma de pagamento
-			const paymentMethodInput =
-				data?.payment_method || cart.payment_method || "Dinheiro";
+			// 3. Determina a forma de pagamento e recusa a que não existe, antes de
+			// bloquear o estoque
+			const paymentMethodId = await this.resolvePaymentMethodId(
+				manager,
+				data?.payment_method || cart.payment_method || "Dinheiro",
+			);
 
 			// 4. Validação concorrente de estoque com lock pessimista de escrita e decremento atômico
 			for (const item of cart.items) {
@@ -384,35 +421,7 @@ export class SaleService {
 			);
 			await manager.save(saleProducts);
 
-			// 8. Resolução da forma de pagamento e criação de Payment
-			let paymentMethodId: string | null = null;
-			if (paymentMethodInput) {
-				const isUuid =
-					/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-						paymentMethodInput,
-					);
-				let paymentMethodRecord: PaymentMethod | null = null;
-
-				if (isUuid) {
-					paymentMethodRecord = await manager.findOne(PaymentMethod, {
-						where: { id: paymentMethodInput },
-					});
-				}
-
-				if (!paymentMethodRecord) {
-					paymentMethodRecord = await manager
-						.createQueryBuilder(PaymentMethod, "pm")
-						.where("LOWER(pm.description) = LOWER(:desc)", {
-							desc: paymentMethodInput,
-						})
-						.getOne();
-				}
-
-				if (paymentMethodRecord) {
-					paymentMethodId = paymentMethodRecord.id;
-				}
-			}
-
+			// 8. Criação do registro de pagamento (Payment)
 			const payment = manager.create(Payment, {
 				sale_id: savedSale.id,
 				payment_method_id: paymentMethodId,
