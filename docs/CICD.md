@@ -2,19 +2,29 @@
 
 Como o código do backend é validado, publicado e monitorado. O processo não depende de uma plataforma de hospedagem específica: o resultado do pipeline é uma **imagem Docker** no GitHub Container Registry (GHCR), que pode rodar em qualquer servidor.
 
+> [!IMPORTANT]
+> **Situação desde o encerramento de 12/2026**
+>
+> - Os ambientes de homologação e produção (`api-verdear-dev.pedmesa.com.br` e `api-verdear.pedmesa.com.br`), a instância do Coolify e as chaves de OpenRouteService, Resend e Cloudflare R2 foram desligados ou revogados. Os valores de exemplo deste documento descrevem como a configuração era.
+> - O agendamento do `monitoring.yml` está desativado (comentado no arquivo); o workflow roda só manualmente.
+> - O `ci.yml` continua funcionando normalmente nos Pull Requests, porque não depende de nenhum ambiente.
+> - Sem `DEPLOY_METHOD` nos GitHub Environments, o `deploy.yml` só publica a imagem no GHCR e avisa que nada foi implantado. Se o grupo não quiser publicar imagens enquanto não houver servidor, desative o workflow em *Actions → Deploy → Disable workflow*.
+>
+> **Para voltar a publicar:** provisione o servidor e o banco de cada ambiente, crie chaves próprias dos serviços externos, cadastre as variáveis da aplicação na plataforma (seção 5), configure os GitHub Environments (seção 3), rode `npm run seed` uma vez por ambiente e descomente o agendamento do `monitoring.yml`.
+
 ## 1. Visão geral
 
 ```
 Pull Request ──▶ ci.yml ──▶ merge na main ──▶ deploy.yml ──▶ homologação
                                 prod ───────────────────────▶ produção
-                                                    monitoring.yml (a cada 15 min)
+                                                    monitoring.yml (manual; agendável a cada 15 min)
 ```
 
 | Workflow | Quando roda | O que faz |
 |---|---|---|
 | [`ci.yml`](../.github/workflows/ci.yml) | Em todo Pull Request para `main` ou `prod`, manualmente e quando chamado pelo deploy | **Qualidade** (`npm run check` e `npm run build`), **Testes** (integração com PostgreSQL) e **Commits** (commitlint do PR) |
 | [`deploy.yml`](../.github/workflows/deploy.yml) | Push na `main` (homologação) ou na `prod` (produção) e manualmente | Roda o CI, publica a imagem no GHCR, implanta no ambiente e confere `/ready` |
-| [`monitoring.yml`](../.github/workflows/monitoring.yml) | A cada 15 minutos e manualmente | Consulta `/ready` de homologação e produção com `curl --fail` |
+| [`monitoring.yml`](../.github/workflows/monitoring.yml) | Manualmente (o agendamento a cada 15 minutos está desativado desde o encerramento) | Consulta `/ready` de homologação e produção com `curl --fail` |
 
 O `ci.yml` não roda em `push`: quem o executa depois do merge é o `deploy.yml`. Assim a publicação só acontece com o CI verde e não há execução duplicada.
 
@@ -27,7 +37,7 @@ O `ci.yml` não roda em `push`: quem o executa depois do merge é o `deploy.yml`
 
 Toda publicação também recebe a tag `sha-<commit curto>`, que identifica exatamente o código da imagem (usada no rollback). A imagem fica em `ghcr.io/verdear/backend`.
 
-O fluxo de branches segue o [GitLab Flow](GITFLOW.md): as features entram na `main` por Pull Request e a `main` é promovida para a `prod`. No dia a dia, os desenvolvedores usam o `.env` local apontando para o banco de homologação.
+O fluxo de branches segue o [GitLab Flow](GITFLOW.md): as features entram na `main` por Pull Request e a `main` é promovida para a `prod`. No dia a dia, cada desenvolvedor usa o `.env` local com um PostgreSQL próprio (local ou em container), como no README.
 
 ### Como o pipeline escolhe o ambiente
 
@@ -147,7 +157,7 @@ services:
       - "3000:3000"
 ```
 
-Variáveis do `.env`: `PORT` (padrão 3000), `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASS`, `DB_NAME`, `JWT_SECRET`, `CORS_ORIGIN` e `ORS_API_KEY` (OpenRouteService, frete por km; opcionais `ORS_TIMEOUT_MS` e `SHIPPING_ROUTE_RATE_LIMIT`), `RESEND_API_KEY` e `EMAIL_FROM` (e-mails transacionais pelo Resend; sem a chave, nenhum e-mail é enviado) e `APP_URL` (links dos e-mails; sem ela, o link de recuperação de senha da VER-120 não é enviado, então é obrigatória em homologação e produção) e, opcionais, `EMAIL_SEND_INTERVAL_MS` (intervalo entre e-mails), `REGISTER_RATE_LIMIT` (cadastros por hora por IP), `FORGOT_PASSWORD_RATE_LIMIT` (pedidos de recuperação por hora por IP) e `RESET_PASSWORD_RATE_LIMIT` (trocas de senha a cada 15 minutos por IP). Para o upload de imagens na Cloudflare R2: `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` e `R2_PUBLIC_URL` (sem elas, só `POST /upload/presigned-url` responde 503; opcional `UPLOAD_RATE_LIMIT`). Atrás do proxy do Coolify, defina `TRUST_PROXY=1` para os limites por IP usarem o IP do visitante. O banco de dados é externo à imagem. As migrations rodam sozinhas na inicialização, e o seed (`npm run seed`) é manual, uma vez por ambiente novo.
+Variáveis do `.env`: `PORT` (padrão 3000), `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASS`, `DB_NAME`, `JWT_SECRET`, `CORS_ORIGIN` e `ORS_API_KEY` (OpenRouteService, frete por km; opcionais `ORS_TIMEOUT_MS` e `SHIPPING_ROUTE_RATE_LIMIT`), `RESEND_API_KEY` e `EMAIL_FROM` (e-mails transacionais pelo Resend; sem a chave, nenhum e-mail é enviado) e `APP_URL` (links dos e-mails; sem ela, o link de recuperação de senha da VER-120 não é enviado, então é obrigatória em homologação e produção) e, opcionais, `EMAIL_SEND_INTERVAL_MS` (intervalo entre e-mails), `REGISTER_RATE_LIMIT` (cadastros por hora por IP), `FORGOT_PASSWORD_RATE_LIMIT` (pedidos de recuperação por hora por IP) e `RESET_PASSWORD_RATE_LIMIT` (trocas de senha a cada 15 minutos por IP). Para o upload de imagens na Cloudflare R2: `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` e `R2_PUBLIC_URL` (sem elas, só `POST /upload/presigned-url` responde 503; opcional `UPLOAD_RATE_LIMIT`). Atrás de proxy reverso, defina `TRUST_PROXY` com o número de proxies do caminho (`2` com Cloudflare + Coolify, ver a nota acima) para os limites por IP usarem o IP do visitante. O banco de dados é externo à imagem. As migrations rodam sozinhas na inicialização, e o seed (`npm run seed`) é manual, uma vez por ambiente novo.
 
 A imagem declara um `HEALTHCHECK` em `/health`, e `docker ps` mostra `healthy` quando a API está de pé.
 
@@ -168,9 +178,11 @@ Cada publicação gera a tag `sha-<commit curto>`. Para voltar a uma versão ant
 
 ## 8. Monitoramento
 
-O `monitoring.yml` roda a cada 15 minutos e faz `curl --fail` em `${API_BASE_URL}/ready` de cada ambiente, com até 3 tentativas. Se um ambiente não responde ou o banco cai (`503`), a execução falha e o GitHub notifica os responsáveis pelo repositório. Para rodar na hora: *Actions → Monitoramento → Run workflow*.
+O `monitoring.yml` faz `curl --fail` em `${API_BASE_URL}/ready` de cada ambiente, com até 3 tentativas. Se um ambiente não responde ou o banco cai (`503`), a execução falha e o GitHub notifica os responsáveis pelo repositório. Para rodar na hora: *Actions → Monitoramento → Run workflow*.
 
 Workflows agendados só rodam na branch padrão (`main`).
+
+Desde o encerramento de 12/2026 o agendamento (`schedule`, a cada 15 minutos) está comentado no arquivo, porque os ambientes foram desligados. Quando houver ambientes no ar, descomente as duas linhas do `schedule` no `monitoring.yml`.
 
 ## 9. Rodando localmente
 

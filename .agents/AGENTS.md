@@ -2,6 +2,9 @@
 
 Regras inegociáveis, padrões e protocolo de trabalho obrigatório para qualquer agente de IA que atue neste repositório. A arquitetura, os requisitos e o andamento do projeto ficam em `docs/` (`ARQUITETURA.md`, `REQUISITOS.md` e `ANDAMENTO.md`) e devem ser lidos antes de propor mudanças.
 
+> [!NOTE]
+> **Para a equipe:** usar agentes de IA no desenvolvimento é **opcional**. Este guia registra o fluxo que o grupo do segundo semestre de 2026 usou e deixou pronto para quem quiser continuar da mesma forma. Como configurar as ferramentas e os conectores MCP (Jira, GitHub e Notion) está em [`.agents/README.md`](README.md). A chave `VER` dos exemplos é a do projeto atual no Jira; se o grupo criar outro projeto, troque a chave neste guia, no `PLAN.md.example` e nos documentos de `docs/`.
+
 > [!IMPORTANT]
 > **A IA nunca assume autonomia cega e nunca executa escrita no Git.** Toda modificação de código segue o fluxo subfaseado, com pausa e validação humana explícita antes de avançar para a etapa seguinte.
 
@@ -22,8 +25,8 @@ O agente atua em regime de **pair programming supervisionado**. Seu papel é ace
 
 Ao receber uma demanda ou chave de tarefa (ex.: `VER-44`):
 
-1. **Consulta via MCP (Jira):** consulte a issue para extrair título, descrição, critérios de aceite, tipo (Tarefa, História ou Subtarefa) e status.
-2. **Contexto complementar:** se a tarefa citar regras de negócio, consulte `docs/` (`REQUISITOS.md`, `ARQUITETURA.md`) e o Notion (*Regras de Negócio & Glossário* e *Requisitos do VerdeAr*).
+1. **Consulta via MCP (Jira):** consulte a issue para extrair título, descrição, critérios de aceite, tipo (Tarefa, História ou Subtarefa) e status. Sem o conector configurado, peça ao desenvolvedor que cole esses dados no chat.
+2. **Contexto complementar:** se a tarefa citar regras de negócio, consulte `docs/` (`REQUISITOS.md`, `ARQUITETURA.md`) e, se o conector estiver configurado, o Notion (*Regras de Negócio & Glossário* e *Requisitos do VerdeAr*).
 3. **Planejamento no `PLAN.md`:** estruture as atividades em subfases e subtarefas atômicas no `.agents/PLAN.md` deste repositório, antes de alterar qualquer código. O arquivo é local e ignorado pelo Git: crie-o copiando o modelo `.agents/PLAN.md.example` e preencha-o para cada nova tarefa.
 4. **Alinhamento inicial:** apresente ao desenvolvedor um resumo objetivo do entendimento da demanda e a lista exata dos arquivos que serão criados ou editados, antes de iniciar a primeira subtarefa.
 
@@ -161,6 +164,7 @@ Este repositório é **somente a API REST**; as telas ficam em `VerdeAr/frontend
 6. **Pontos de atenção do domínio:**
    - O vendedor também compra; o papel (`CLIENTE` ou `VENDEDOR`) não muda após o cadastro.
    - A sessão é um JWT em cookie `HttpOnly` (VER-74): mantenha `credentials: true` no CORS e não dependa de o frontend guardar o token.
-   - O frete soma a taxa fixa de cada vendedor no carrinho e só existe na modalidade `ENTREGA`; o bairro não entra no cálculo (muda com a VER-90).
-   - O pedido nasce `ABERTA`; só o vendedor leva a `FINALIZADA` ou `CANCELADA`, e cancelar devolve o estoque.
-   - `Chat`, `Message` e `Shipping` estão modeladas, mas sem endpoints; não assuma que existem.
+   - O frete só existe na modalidade `ENTREGA` e é calculado por vendedor em uma única função (`ShippingService`): por km com o OpenRouteService quando o produtor configurou a origem, ou pela taxa fixa (`fixed_shipping_rate`) quando não configurou. Carrinho, checkout e `POST /frete/calcular-rota` usam a mesma função; não duplique o cálculo.
+   - O pedido nasce `ABERTA` e segue a máquina de estados de `src/services/sale-status.ts` (`EM_PREPARACAO`, `A_CAMINHO`, `FINALIZADA`, `CANCELADA` e `AGUARDANDO_APROVACAO_CLIENTE` para ajustes). Só o vendedor muda o status, `FINALIZADA` e `CANCELADA` são finais, e cancelar devolve o estoque.
+   - O chat funciona com Socket.io (`src/websocket/socket.server.ts`) e os endpoints REST de `/chats`; respostas do chat expõem só os campos públicos do outro participante (VER-108).
+   - A entidade `Shipping` (frete por bairro, herdada do monolito) continua modelada, mas não tem endpoints nem entra no cálculo; não assuma que existe.

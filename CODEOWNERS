@@ -1,1 +1,15 @@
-* @andreonyzko @SamuelRamosSantos @Papelito117
+# Responsáveis pela revisão de código (code owners)
+#
+# Este arquivo está vazio de propósito: o grupo que desenvolveu o projeto no segundo
+# semestre de 2026 encerrou a participação, e as revisões não devem mais ir para ele.
+#
+# Próximo grupo: cadastre aqui os usuários do GitHub (ou um time da organização VerdeAr)
+# que devem revisar cada Pull Request. O GitHub pede a revisão deles automaticamente e,
+# com a regra de proteção de branch "Require review from Code Owners" ativa, o merge
+# só acontece depois dessa aprovação (ver docs/CICD.md).
+#
+# Formato: <padrão de arquivos> <@usuario ou @organizacao/time> ...
+# Exemplos (descomente e ajuste):
+# *                     @VerdeAr/desenvolvedores
+# /.github/             @usuario-tech-lead
+# /docs/                @usuario-tech-lead @usuario-qa
