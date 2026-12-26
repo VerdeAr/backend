@@ -21,7 +21,7 @@ Escopo migrado e ativo:
 | Perfil público do produtor | `GET /vendedores/:id` com fazenda, localização geral, reputação, total de vendas e produtos ativos, sem dados pessoais (VER-71). |
 | Documentação | OpenAPI 3.0 com interface em `/docs` e especificação em `/docs.json`, cobrindo todas as rotas ativas. |
 
-Modelado, mas **sem endpoints** hoje: `Shipping` (frete por bairro). A comunicação e tempo real com `Chat` e `Message` está implementada via Socket.io e endpoints REST em `/chats` (VER-58/VER-59).
+Modelado, mas **sem endpoints** e fora do cálculo de frete: `Shipping` (frete por bairro, herdado do monolito). O chat (`Chat` e `Message`) funciona com Socket.io e endpoints REST em `/chats` (VER-58/VER-59), o frete por km usa o OpenRouteService (VER-91), o upload de imagens usa a Cloudflare R2 (VER-87) e os e-mails transacionais usam o Resend (VER-83).
 
 ---
 
@@ -360,7 +360,7 @@ Enviados pelo SDK do Resend a partir de `src/services/email.service.ts` (VER-83)
 | `GET /health` | Liveness: o processo está de pé. Não consulta o banco. | `200` com `{ status: "ok", uptime }` |
 | `GET /ready` | Readiness: a API consegue atender, o que inclui o banco. | `200` com `{ status: "ready", database: "up" }`, ou `503` com `{ status: "unavailable", database: "down" }` |
 
-O `HEALTHCHECK` do `Dockerfile` consulta `/ready`, e o `monitoring.yml` faz o mesmo a cada 15 minutos em cada ambiente; se a API ou o banco ficarem fora do ar, o workflow falha e o GitHub notifica os responsáveis.
+O `HEALTHCHECK` do `Dockerfile` consulta `/ready`, e o `monitoring.yml` faz o mesmo em cada ambiente; se a API ou o banco ficarem fora do ar, o workflow falha e o GitHub notifica os responsáveis. O agendamento a cada 15 minutos está desativado desde o encerramento de 12/2026 (ambientes desligados) e pode ser reativado no próprio workflow.
 
 ---
 
@@ -410,13 +410,15 @@ O `Dockerfile` compila o TypeScript no estágio `builder` e copia apenas `dist/`
 
 | Ambiente | Branch | API | Documentação (Swagger) | Saúde |
 |---|---|---|---|---|
-| Homologação | `main` | https://api-verdear-dev.pedmesa.com.br | `/docs` | `/ready` |
-| Produção | `prod` | https://api-verdear.pedmesa.com.br | `/docs` | `/ready` |
+| Homologação | `main` | `API_BASE_URL` do Environment `homologacao` | `/docs` | `/ready` |
+| Produção | `prod` | `API_BASE_URL` do Environment `producao` | `/docs` | `/ready` |
 
 O merge na `main` publica e implanta a homologação; o merge na `prod` faz o mesmo na produção. Os dois só ocorrem com o CI verde. A imagem não carrega configuração de ambiente: banco, segredos e CORS vêm das variáveis do servidor de cada ambiente. Os detalhes estão em [CICD.md](CICD.md).
+
+> Os ambientes do segundo semestre de 2026 (`api-verdear-dev.pedmesa.com.br` e `api-verdear.pedmesa.com.br`) foram desligados no encerramento, e as chaves dos serviços externos usadas neles foram revogadas.
 
 ---
 
 ## 13. Fluxo de trabalho
 
-Branches seguem o GitLab Flow (`main` como fonte única; ramos de ambiente recebem código somente a partir do `main`), descrito em [GITFLOW.md](GITFLOW.md), e cada branch usa o ID da própria tarefa (`<tipo>/VER-<ID>-<descricao-curta-em-portugues>`). Commits seguem Conventional Commits, em português, com o mesmo ID e até 100 caracteres (`feat(modulo): [VER-105] cria validacao de pagamento`). O protocolo completo de trabalho com IA está em `.agents/AGENTS.md`. O Pull Request precisa de revisão por pares (os responsáveis estão no arquivo `CODEOWNERS`) e do CI verde (Qualidade, Testes e Commits, descritos em [CICD.md](CICD.md)). O andamento das tarefas está em [ANDAMENTO.md](ANDAMENTO.md).
+Branches seguem o GitLab Flow (`main` como fonte única; ramos de ambiente recebem código somente a partir do `main`), descrito em [GITFLOW.md](GITFLOW.md), e cada branch usa o ID da própria tarefa (`<tipo>/VER-<ID>-<descricao-curta-em-portugues>`). Commits seguem Conventional Commits, em português, com o mesmo ID e até 100 caracteres (`feat(modulo): [VER-105] cria validacao de pagamento`). O fluxo opcional de trabalho com agentes de IA está em `.agents/README.md` (configuração) e `.agents/AGENTS.md` (protocolo). O Pull Request precisa de revisão por pares (os responsáveis ficam no arquivo `CODEOWNERS`, vazio desde o encerramento de 2026 até o novo grupo cadastrar os seus) e do CI verde (Qualidade, Testes e Commits, descritos em [CICD.md](CICD.md)). O andamento das tarefas está em [ANDAMENTO.md](ANDAMENTO.md).

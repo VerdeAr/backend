@@ -1,11 +1,16 @@
 name: Monitoramento
 
-# Verifica a cada 15 minutos se a API publicada responde em /ready (que também confere o
-# banco de dados). Roda para homologação e produção; cada ambiente usa a sua variável
-# API_BASE_URL. Falha quando o endpoint não responde, o que notifica os responsáveis.
+# Verifica se a API publicada responde em /ready (que também confere o banco de dados).
+# Roda para homologação e produção; cada ambiente usa a sua variável API_BASE_URL. Falha
+# quando o endpoint não responde, o que notifica os responsáveis.
+#
+# Execução agendada desativada no encerramento do semestre (12/2026): os ambientes foram
+# desligados. Hoje roda só manualmente (Actions → Monitoramento → Run workflow). Quando
+# houver ambientes publicados de novo, reative o agendamento descomentando as linhas
+# abaixo (ver docs/CICD.md).
 on:
-  schedule:
-    - cron: "*/15 * * * *"
+  # schedule:
+  #   - cron: "*/15 * * * *"
   workflow_dispatch:
 
 permissions:
