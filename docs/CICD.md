@@ -111,6 +111,8 @@ O mesmo token de API serve para todas as aplicações; só a URL (com o `uuid`) 
 
 As variáveis de ambiente da aplicação (`DB_*`, `JWT_SECRET`, `CORS_ORIGIN`, `ORS_API_KEY`, `RESEND_API_KEY`, `EMAIL_FROM`, `APP_URL`, `TRUST_PROXY`, `R2_*` etc.) ficam configuradas na própria plataforma, nunca no repositório.
 
+> **`TRUST_PROXY=2` em homologação e produção:** o tráfego passa pela Cloudflare e pelo Traefik do Coolify antes da API. Com `1`, os limites por IP (cadastro, recuperação de senha, frete e upload) contam o IP da Cloudflare, que muda a cada pedido, e param de funcionar (VER-126). Detalhes em `docs/ARQUITETURA.md`, *Limites por IP atrás de proxy*. Depois de trocar a variável, faça o redeploy da aplicação.
+
 #### Migrando uma aplicação existente (build pelo Git) para Docker Image
 
 Faça uma aplicação de cada vez, começando por uma de homologação:

@@ -313,6 +313,35 @@ describe("recuperação de senha (VER-120)", () => {
 		});
 	});
 
+	// VER-126: o pedido do link também tem limite por e-mail (10 nos testes, tests/setup/env.ts).
+	// Fica antes do limite por IP, que recusaria todos os pedidos seguintes deste arquivo
+	describe("limite por e-mail", () => {
+		it("POST /auth/forgot-password responde 429 depois do limite do mesmo e-mail", async () => {
+			const limit = Number(process.env.FORGOT_PASSWORD_EMAIL_RATE_LIMIT);
+			const email = `limite.email.${randomUUID()}@teste.verdear.dev`;
+
+			for (let i = 0; i < limit; i++) {
+				const response = await forgot(email);
+				expect(response.status).toBe(200);
+			}
+
+			// Maiúsculas no e-mail contam no mesmo limite
+			const blocked = await forgot(email.toUpperCase());
+
+			expect(blocked.status).toBe(429);
+			expect(blocked.headers["retry-after"]).toBeDefined();
+			expect(blocked.body).toEqual({
+				success: false,
+				message:
+					"Muitos pedidos de recuperação para este e-mail. Aguarde e tente novamente mais tarde.",
+			});
+
+			// Outro e-mail, do mesmo IP, segue liberado
+			const other = await forgot(`outro.${randomUUID()}@teste.verdear.dev`);
+			expect(other.status).toBe(200);
+		});
+	});
+
 	// Por último: depois do limite, os demais pedidos do mesmo IP também seriam recusados
 	describe("limite por IP", () => {
 		it("POST /auth/reset-password acima do limite responde 429", async () => {
@@ -326,14 +355,18 @@ describe("recuperação de senha (VER-120)", () => {
 		});
 
 		it("POST /auth/forgot-password acima do limite responde 429", async () => {
-			const email = `limite.${randomUUID()}@teste.verdear.dev`;
-			let response = await forgot(email);
+			// Um e-mail novo por pedido, para o limite alcançado ser o do IP, não o do e-mail
+			const nextEmail = () => `limite.${randomUUID()}@teste.verdear.dev`;
+			let response = await forgot(nextEmail());
 			for (let i = 0; i < 40 && response.status !== 429; i++) {
-				response = await forgot(email);
+				response = await forgot(nextEmail());
 			}
 
 			expect(response.status).toBe(429);
 			expect(response.headers["retry-after"]).toBeDefined();
+			expect(response.body.message).toBe(
+				"Muitos pedidos de recuperação feitos a partir desta rede. Aguarde e tente novamente mais tarde.",
+			);
 		});
 	});
 });

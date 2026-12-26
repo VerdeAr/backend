@@ -82,14 +82,15 @@ Documentação interativa:
 | `DB_NAME` | Nome do banco | `verdear` |
 | `JWT_SECRET` | Segredo de assinatura dos tokens | `default_secret` |
 | `CORS_ORIGIN` | Origens permitidas, separadas por vírgula | `http://localhost:5173` |
-| `RESEND_API_KEY` | Chave do Resend para os e-mails transacionais (VER-83). Vazia: nenhum e-mail é enviado e a API segue normal | vazia |
+| `RESEND_API_KEY` | Chave do Resend para os e-mails transacionais (VER-83, VER-125). Vazia (ou só espaços): nenhum e-mail é enviado, a API exibe aviso na inicialização e segue normal | vazia |
 | `EMAIL_FROM` | Remetente dos e-mails; precisa ser de um domínio verificado no Resend | `VerdeAr <onboarding@resend.dev>` |
 | `APP_URL` | Endereço do frontend usado nos botões dos e-mails e no link de recuperação de senha (ex.: `https://app.seudominio.com`). Sem ela, os e-mails saem sem botão e **o link de recuperação não é enviado**; obrigatória em homologação e produção | não definida |
 | `EMAIL_SEND_INTERVAL_MS` | Opcional. Intervalo mínimo entre e-mails, para respeitar o limite por segundo do Resend | `500` |
 | `REGISTER_RATE_LIMIT` | Opcional. Cadastros por hora por IP em `POST /auth/register` | `10` |
 | `FORGOT_PASSWORD_RATE_LIMIT` | Opcional. Pedidos de link de recuperação por hora por IP em `POST /auth/forgot-password` | `5` |
+| `FORGOT_PASSWORD_EMAIL_RATE_LIMIT` | Opcional. Pedidos de link de recuperação por hora para um mesmo e-mail em `POST /auth/forgot-password` (VER-126) | `3` |
 | `RESET_PASSWORD_RATE_LIMIT` | Opcional. Tentativas de troca de senha a cada 15 minutos por IP em `POST /auth/reset-password` | `10` |
-| `TRUST_PROXY` | Opcional. Número de proxies reversos à frente da API (ex.: `1` no Coolify), para os limites por IP usarem o IP do visitante | não definida |
+| `TRUST_PROXY` | Opcional. Número de proxies reversos à frente da API, para os limites por IP usarem o IP do visitante. Em homologação e produção são **`2`** (Cloudflare + Traefik do Coolify); com `1`, os limites contam o IP da Cloudflare, que muda a cada pedido, e deixam de valer (VER-126). Sem definir no acesso direto local | não definida |
 | `R2_ACCOUNT_ID` | ID da conta Cloudflare da R2 (upload de imagens, VER-87) | vazio |
 | `R2_ACCESS_KEY_ID` | Access Key ID do token da R2 | vazio |
 | `R2_SECRET_ACCESS_KEY` | Secret Access Key do token da R2 (nunca versionar) | vazio |
@@ -99,6 +100,7 @@ Documentação interativa:
 
 > Nunca comite o `.env`. Troque `JWT_SECRET` em qualquer ambiente que não seja local.
 > Sem as variáveis `R2_*`, só o `POST /upload/presigned-url` fica indisponível (503); o resto da API funciona.
+> O `dotenv` não sobrescreve variáveis já definidas no ambiente do sistema/terminal, e o `npm run dev` (`tsx watch`) não observa alterações no `.env` (reinicie o processo manualmente após editá-lo). Ao testar localmente sem envio de e-mail (`RESEND_API_KEY=""`), confira que o aviso `[Resend] RESEND_API_KEY não configurada...` aparece na inicialização e que `VITE_API_BASEURL` do frontend aponta para `http://localhost:3000`.
 
 ### Seed
 
@@ -106,7 +108,7 @@ Documentação interativa:
 
 - **Categorias:** Hortifrúti, Laticínios, Grãos, Pães e Massas, Temperos, Bebidas, Doces, Carnes e Ovos
 - **Unidades de medida:** kg, g, L, ml, un, dz, pct, cx
-- **Formas de pagamento:** Cartão, PIX, Dinheiro, Boleto
+- **Formas de pagamento:** Cartão, PIX, Dinheiro, Boleto (também inseridas pelo `migration:run`, porque o checkout depende delas)
 - **Bairros:** Centro, Jardim Progresso, Vila Nova, Jardim Primavera, Vila Santa Terezinha e Zona Rural (Cornélio Procópio)
 
 ## Scripts

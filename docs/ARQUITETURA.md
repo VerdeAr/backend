@@ -210,7 +210,8 @@ Fluxo público em `src/services/password-reset.service.ts`, consumido pelas tela
 4. **`POST /auth/reset-password { token, new_password, confirm_password }`** (mesmas regras do `updatePasswordSchema`): o bcrypt (custo 10) é calculado antes, e a transação consome o token com um `UPDATE ... WHERE used_at IS NULL AND expires_at > agora RETURNING user_id`. Assim cada token vale uma única vez, mesmo com pedidos simultâneos. Em seguida grava a senha e invalida os demais links do usuário.
 5. Token inexistente, expirado, já usado ou substituído por um pedido mais novo: 400 com a mesma mensagem ("Link inválido ou expirado. Solicite uma nova recuperação."). Senha curta ou confirmação diferente: 400 do Zod, sem gastar o token. Sucesso: 200, sem login automático.
 
-- **Limites por IP:** `FORGOT_PASSWORD_RATE_LIMIT` (padrão 5 por hora) e `RESET_PASSWORD_RATE_LIMIT` (padrão 10 a cada 15 minutos), com 429 e `Retry-After`. Atrás de proxy, dependem de `TRUST_PROXY`.
+- **Limites por IP:** `FORGOT_PASSWORD_RATE_LIMIT` (padrão 5 por hora) e `RESET_PASSWORD_RATE_LIMIT` (padrão 10 a cada 15 minutos), com 429 e `Retry-After`. Atrás de proxy, dependem de `TRUST_PROXY` com o número certo de proxies (ver *Limites por IP atrás de proxy*).
+- **Limite por e-mail (VER-126):** o pedido do link também aceita até `FORGOT_PASSWORD_EMAIL_RATE_LIMIT` pedidos por hora para um mesmo e-mail (padrão 3), contado depois da validação do corpo, com o e-mail sem espaços e em minúsculas. Vale exista a conta ou não, então o 429 ("Muitos pedidos de recuperação para este e-mail...") não revela cadastro, e segura o envio em massa a um endereço mesmo com pedidos vindos de IPs diferentes. Como efeito colateral aceito, quem gastar o limite de um e-mail de terceiro atrasa a recuperação dele por até 1 hora.
 - **Sigilo:** o token, o link e a senha nunca vão para log nem para resposta; o token viaja no corpo do `POST`, nunca na URL da API. As datas de comparação vêm do Node, não do relógio do banco.
 - **Sessões abertas** continuam válidas após a troca, pois não há revogação de JWT (ver *Limitações conhecidas*).
 - **Senha fora das consultas (VER-108):** a coluna `password` tem `select: false` na entidade `User`, então nenhuma consulta ou join devolve o hash por descuido. Só o login (`userRepository.findByEmailWithPassword`) e a troca de senha (`findByIdWithPassword`) pedem a coluna explicitamente.
@@ -239,13 +240,13 @@ Fluxo público em `src/services/password-reset.service.ts`, consumido pelas tela
 - **Uma única função de cálculo** (`ShippingService`, em `src/services/shipping.service.ts`) atende o carrinho, o checkout e o `POST /frete/calcular-rota`, então os valores não divergem.
 - O carrinho **nunca trava por causa do frete**: se o endereço faltar, o destino estiver fora do raio ou o ORS falhar, ele abre com `shipping_status` (`SEM_ENDERECO`, `FORA_DO_RAIO` ou `INDISPONIVEL`) e `shipping_message`. O checkout recusa a Entrega nesses casos.
 - **Integração com o OpenRouteService** (`src/services/routing.service.ts`): rota em `api.heigit.org/openrouteservice/v2` e geocodificação em `api.heigit.org/pelias/v1` (o `api.openrouteservice.org` foi desligado), com `ORS_BASE_URL` trocando só o domínio; chave só em `ORS_API_KEY`, enviada no cabeçalho `Authorization` (nunca na URL nem em log); tempo limite de 8 s; falhas (chave inválida, cota, serviço fora, tempo esgotado) viram `AppError` 503 com mensagem amigável, e rota impossível vira 422; cache em memória de 15 min para rotas e 1 h para geocodificação, para respeitar a cota gratuita (RNF-23). Os logs registram só o tipo da falha, sem endereço ou coordenadas. Na simulação por CEP, o ViaCEP informa antes a rua e a cidade, porque a busca do ORS só pelo CEP devolve o país inteiro. O bairro não é enviado na geocodificação, e a rota aceita origem e destino a até 5 km de uma estrada.
-- A forma de pagamento preferida é salva no carrinho como texto.
+- A forma de pagamento preferida é salva no carrinho como texto, sem validação; quem confere se ela existe é o checkout.
 
 ### Checkout
 Executado em uma única transação (`SaleService.checkout`):
 
 1. Carrega o carrinho e rejeita carrinho vazio.
-2. Define entrega (corpo ou carrinho) e pagamento (corpo, carrinho ou `Dinheiro` como padrão). Em `ENTREGA`, exige o endereço completo do cliente (CEP, logradouro, número, cidade e UF); sem ele responde 400. Como o `address` é derivado dos campos estruturados, o texto livre só vale para clientes anteriores à VER-63 que não têm nenhum campo estruturado. Quem tem algum campo estruturado precisa do conjunto completo.
+2. Define entrega (corpo ou carrinho) e pagamento (corpo, carrinho ou `Dinheiro` como padrão). A forma de pagamento é procurada em `payment_methods` pelo ID ou pela descrição; se não existir, responde 400 e a venda não é criada (VER-124). Em `ENTREGA`, exige o endereço completo do cliente (CEP, logradouro, número, cidade e UF); sem ele responde 400. Como o `address` é derivado dos campos estruturados, o texto livre só vale para clientes anteriores à VER-63 que não têm nenhum campo estruturado. Quem tem algum campo estruturado precisa do conjunto completo.
 3. Para cada item, aplica `pessimistic_write` no produto, valida existência, status ativo e estoque, e decrementa o estoque.
 4. Calcula subtotal, frete por produtor e total. O frete é calculado no servidor **antes** de abrir a transação, para a chamada ao OpenRouteService não segurar os bloqueios de estoque; dentro da transação, se o carrinho tiver mudado de produtores, a operação é recusada com 409. Entrega fora do raio de algum produtor é recusada com 400 antes de qualquer alteração.
 5. Cria `Sale` (`ABERTA`, com `shipping_amount` e `shipping_distance_km`), a primeira entrada do histórico de status, `SaleProduct` com o preço unitário congelado e `Payment`.
@@ -310,11 +311,17 @@ Enviados pelo SDK do Resend a partir de `src/services/email.service.ts` (VER-83)
 
 - **Efeito colateral, nunca bloqueante:** o envio ocorre depois do commit da transação e sem esperar o Resend. O `send` não lança erro; falhas da API ou de rede vão para o log como `[Resend] Falha ao enviar o e-mail "<evento>" (saleId=...)`, com os IDs e sem o endereço do destinatário. O cadastro, o checkout e a mudança de status respondem normalmente.
 - **Fila de envio:** `dispatch` coloca os e-mails em uma fila única do processo, que envia um por vez com `EMAIL_SEND_INTERVAL_MS` (padrão 500 ms, até 2 por segundo) entre eles. Assim um checkout com vários produtores, ou vários checkouts ao mesmo tempo, não estouram o limite por segundo do Resend. Uma falha não trava a fila.
-- **Sem `RESEND_API_KEY`** (desenvolvimento, testes e CI), nada é enviado; a API registra um aviso uma única vez. Isso também preserva a cota gratuita (RNF-23).
+- **Sem `RESEND_API_KEY`** (vazia, ausente ou apenas espaços, em desenvolvimento, testes e CI), nada é enviado; a API registra o aviso `[Resend] RESEND_API_KEY não configurada...` uma única vez, já na inicialização do servidor (`server.ts`, VER-125), facilitando diagnosticar chaves herdadas do ambiente (`dotenv` não sobrescreve variáveis já definidas no processo). Isso também preserva a cota gratuita (RNF-23).
 - Os dados do usuário são escapados no HTML (`escapeHtml`). Cada e-mail tem versão HTML (tabelas e CSS inline, até 600 px) e texto puro.
 - Na Retirada, o comprador recebe o nome da fazenda e o telefone de cada produtor, sem o endereço de origem. O e-mail do produtor é buscado à parte (`userRepository.findEmailContactsByIds`) e não entra na resposta do checkout.
 - `EMAIL_FROM` define o remetente (domínio verificado no Resend) e `APP_URL`, opcional, os links dos botões. A resposta do próprio cliente à proposta de ajuste (`respondAdjustment`) não gera e-mail: só as mudanças feitas pelo vendedor avisam o cliente.
-- **Limite no cadastro:** `POST /auth/register` aceita até `REGISTER_RATE_LIMIT` cadastros por hora por IP (padrão 10) e responde 429 acima disso, para que o cadastro não sirva para disparar boas-vindas a e-mails de terceiros. Atrás de proxy reverso, `TRUST_PROXY` (ex.: `1`) faz o `req.ip` ser o IP do visitante; sem ela, todos os acessos contam no IP do proxy.
+- **Limite no cadastro:** `POST /auth/register` aceita até `REGISTER_RATE_LIMIT` cadastros por hora por IP (padrão 10) e responde 429 acima disso, para que o cadastro não sirva para disparar boas-vindas a e-mails de terceiros. Atrás de proxy reverso, depende de `TRUST_PROXY` (ver *Limites por IP atrás de proxy*).
+
+### Limites por IP atrás de proxy (VER-126)
+- O `rateLimit` (`src/middlewares/rate-limit.middleware.ts`) conta por `req.ip` em janela fixa e em memória; a opção `keyGenerator` troca a chave (o pedido do link de recuperação também conta por e-mail).
+- Homologação e produção passam por **Cloudflare → Traefik (Coolify) → API**. Cada proxy acrescenta ao `X-Forwarded-For` o IP de quem se conectou a ele, e o Express só pula os `TRUST_PROXY` últimos endereços. Por isso esses ambientes usam **`TRUST_PROXY=2`**.
+- Com `TRUST_PROXY=1`, o `req.ip` vira o IP da borda da Cloudflare, que muda entre os pedidos: cada pedido abre um contador novo e nenhum limite por IP é alcançado (foi o bug da VER-126, com dezenas de e-mails de recuperação para o mesmo endereço). Sem `TRUST_PROXY`, todos os acessos contam no IP do Traefik.
+- `TRUST_PROXY=2` só é seguro enquanto a API for acessada **apenas** pela Cloudflare: se a origem aceitar conexões diretas, um visitante consegue forjar o primeiro endereço do `X-Forwarded-For`. O `tests/rate-limit.test.ts` fixa esse comportamento.
 
 ### Chat
 - As respostas de `/chats` e as mensagens trazem os participantes só com os campos públicos (VER-108): `customer` e `seller.user` com `id` e `name`, `seller` com `id`, `user_id` e `farm_name`, e `sender` com `id` e `name`. E-mail, CPF, telefone, CNPJ e senha nunca são enviados ao outro participante.
@@ -397,7 +404,7 @@ npm run dev              # http://localhost:3000
 Documentação interativa: `http://localhost:3000/docs` (especificação OpenAPI em `http://localhost:3000/docs.json`).
 
 ### Produção com Docker
-O `Dockerfile` compila o TypeScript no estágio `builder` e copia apenas `dist/` e as dependências de produção para o estágio `runner`. O `entrypoint.sh` executa `migration:run` antes de iniciar `node dist/server.js`. O seed **não** roda automaticamente: execute `npm run seed` uma vez em cada ambiente novo.
+O `Dockerfile` compila o TypeScript no estágio `builder` e copia apenas `dist/` e as dependências de produção para o estágio `runner`. O `entrypoint.sh` executa `migration:run` antes de iniciar `node dist/server.js`. O seed **não** roda automaticamente: execute `npm run seed` uma vez em cada ambiente novo. As formas de pagamento são a exceção: a migration `SeedPaymentMethods` já as insere (VER-124).
 
 ### Ambientes
 

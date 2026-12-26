@@ -2,6 +2,7 @@ import http from "node:http";
 import process from "node:process";
 import { app } from "@/app.js";
 import { AppDataSource } from "@/config/database.js";
+import { emailService } from "@/services/email.service.js";
 import { initSocketServer } from "@/websocket/socket.server.js";
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -22,6 +23,7 @@ AppDataSource.initialize()
 		httpServer.listen(PORT, () => {
 			console.log(`Servidor rodando em: http://localhost:${PORT}`);
 			console.log(`Documentação Swagger em: http://localhost:${PORT}/docs`);
+			emailService.warnIfUnconfigured();
 		});
 	})
 	.catch((err) => {

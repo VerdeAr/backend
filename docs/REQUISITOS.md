@@ -75,7 +75,7 @@ Requisitos do produto, com o estado de cada um. O VerdeAr é um marketplace que 
 | RF-31 | O cliente adiciona, altera a quantidade, remove itens e esvazia o carrinho. | B, F | Implementado | VER-40 |
 | RF-32 | Produto inativo, esgotado ou quantidade acima do estoque são recusados. | B | Implementado | VER-40 |
 | RF-33 | O carrinho aceita produtos de vendedores diferentes. | B | Implementado | VER-40 |
-| RF-34 | O cliente escolhe **Entrega** ou **Retirada** e a forma de pagamento (Cartão, PIX, Dinheiro ou Boleto). | B, F | Implementado | VER-40 |
+| RF-34 | O cliente escolhe **Entrega** ou **Retirada** e a forma de pagamento (Cartão, PIX, Dinheiro ou Boleto). Uma forma inexistente é recusada no checkout, sem criar o pedido. | B, F | Implementado | VER-40, VER-124 |
 | RF-35 | O frete soma a taxa fixa de cada vendedor presente no carrinho, só na modalidade Entrega; em Retirada é R$ 0,00. | B, F | Implementado | VER-40 |
 | RF-36 | O frete passa a ser calculado pela distância de condução (taxa base + km × preço por km), exibido no carrinho, no checkout e no simulador da página do produto, com mapa da rota. Cada vendedor define origem, taxa base, preço por km e raio máximo; fora do raio não há Entrega. Vendedor sem origem configurada usa a taxa fixa (RF-35). O frete e a distância ficam gravados no pedido. | B, F | Em andamento (backend em revisão: VER-91) | VER-90 |
 

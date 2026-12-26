@@ -21,6 +21,11 @@ function delay(ms: number): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function resolveApiKey(): string | null {
+	const raw = process.env.RESEND_API_KEY?.trim();
+	return raw ? raw : null;
+}
+
 // Eventos transacionais (VER-82 e recuperação de senha da VER-120), usados para identificar o envio no log
 export type EmailEvent =
 	| "boas-vindas"
@@ -76,16 +81,35 @@ export class EmailService {
 	private queue: Promise<void> = Promise.resolve();
 	private lastSentAt = 0;
 
-	// A chave é lida a cada envio, para refletir o ambiente atual (inclusive nos testes)
 	private getClient(): Resend | null {
-		const apiKey = process.env.RESEND_API_KEY;
+		const apiKey = resolveApiKey();
 		if (!apiKey) return null;
 
+		this.warnedMissingKey = false;
 		if (!this.client || this.clientKey !== apiKey) {
 			this.client = new Resend(apiKey);
 			this.clientKey = apiKey;
 		}
 		return this.client;
+	}
+
+	/**
+	 * Logs a one-time warning when RESEND_API_KEY is missing or blank.
+	 * Returns true when an API key is configured, false otherwise.
+	 */
+	warnIfUnconfigured(): boolean {
+		if (resolveApiKey()) {
+			this.warnedMissingKey = false;
+			return true;
+		}
+
+		if (!this.warnedMissingKey) {
+			console.warn(
+				"[Resend] RESEND_API_KEY não configurada: os e-mails transacionais não serão enviados.",
+			);
+			this.warnedMissingKey = true;
+		}
+		return false;
 	}
 
 	/**
@@ -98,13 +122,7 @@ export class EmailService {
 	): Promise<boolean> {
 		const client = this.getClient();
 		if (!client) {
-			// Avisa uma única vez, para não poluir o log a cada cadastro ou pedido
-			if (!this.warnedMissingKey) {
-				console.warn(
-					"[Resend] RESEND_API_KEY não configurada: os e-mails transacionais não serão enviados.",
-				);
-				this.warnedMissingKey = true;
-			}
+			this.warnIfUnconfigured();
 			return false;
 		}
 
@@ -166,8 +184,7 @@ export class EmailService {
 		message: EmailMessage,
 		context: EmailLogContext,
 	): Promise<void> {
-		// Sem chave nada sai para o Resend, então não há por que esperar o intervalo
-		const willCallResend = Boolean(process.env.RESEND_API_KEY);
+		const willCallResend = resolveApiKey() !== null;
 		if (willCallResend) {
 			const wait = this.lastSentAt + sendIntervalMs() - Date.now();
 			if (wait > 0) await delay(wait);
